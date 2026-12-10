@@ -58,20 +58,20 @@
         <div class="kpi-label">Income Total <span class="help-tip" tabindex="0" data-tip="Total income for the selected month.">?</span></div>
         <div class="kpi-value" id="kpi-income">--</div>
       </article>
-      <article class="kpi-card kpi-amber" title="Observed expense total for the selected month. Includes card purchases and bank expenses.">
-        <div class="kpi-label">Monthly Actual <span class="help-tip" tabindex="0" data-tip="Observed expense total for the selected month (card purchases + bank expenses).">?</span></div>
+      <article class="kpi-card kpi-amber" title="Bank expenses plus credit-card purchases for the selected month, excluding card-payment transfers. Always uses the Budget basis, whichever Results View is selected.">
+        <div class="kpi-label">Monthly Actual <span class="help-tip" tabindex="0" data-tip="Bank expenses plus credit-card purchases for the selected month, excluding card-payment transfers. Always uses the Budget basis, whichever Results View is selected.">?</span></div>
         <div class="kpi-value" id="kpi-expense">--</div>
       </article>
-      <article class="kpi-card" id="kpi-net-card" title="Income minus Known Expenses for the selected month.">
-        <div class="kpi-label">Net Result <span class="help-tip" tabindex="0" data-tip="Income minus Known Expenses for the selected month.">?</span></div>
+      <article class="kpi-card" id="kpi-net-card" title="Income minus Monthly Actual for the selected month.">
+        <div class="kpi-label">Net Result <span class="help-tip" tabindex="0" data-tip="Income minus Monthly Actual for the selected month.">?</span></div>
         <div class="kpi-value" id="kpi-net">--</div>
       </article>
-      <article class="kpi-card" title="Mode-dependent card context. In cashflow this is card payments from bank debits; in budget this is card purchases from card feeds.">
-        <div class="kpi-label">Card Spend (Info) <span class="help-tip" tabindex="0" data-tip="Observed card purchases. Included in Known Expenses in Budget mode; informational only in Cashflow mode.">?</span></div>
+      <article class="kpi-card" title="Follows the Results View. Budget View: credit-card purchases from the card statements (counted in Monthly Actual and annual spending). Bank View: card-payment transfers from the bank account (informational; not counted as spending).">
+        <div class="kpi-label">Card Spend (Info) <span class="help-tip" tabindex="0" data-tip="Follows the Results View. Budget View: credit-card purchases from the card statements (counted in Monthly Actual and annual spending). Bank View: card-payment transfers from the bank account (informational; not counted as spending).">?</span></div>
         <div class="kpi-value" id="kpi-card">--</div>
       </article>
-      <article class="kpi-card" title="Bank debit expenses observed for the selected month.">
-        <div class="kpi-label">Bank Expenses <span class="help-tip" tabindex="0" data-tip="Bank debit expenses observed for the selected month.">?</span></div>
+      <article class="kpi-card" title="Bank debit expenses for the selected month, excluding card-payment transfers.">
+        <div class="kpi-label">Bank Expenses <span class="help-tip" tabindex="0" data-tip="Bank debit expenses for the selected month, excluding card-payment transfers.">?</span></div>
         <div class="kpi-value" id="kpi-bank">--</div>
       </article>
       <article class="kpi-card" title="Monthly budget total from the current Budget.csv configuration.">
@@ -81,14 +81,14 @@
     </section>
 
     <section class="panel mode-diff-panel" id="mode-diff-panel" data-route="dashboard">
-      <div class="mode-diff-title">Cashflow vs Budget Difference <span class="help-tip" tabindex="0" data-tip="Cashflow known expenses minus Budget known expenses for the selected month. Positive values usually mean paying prior-cycle card balances.">?</span></div>
-      <div class="mode-diff-note" id="mode-diff-note">Run imports to view month-level mode reconciliation details.</div>
+      <div class="mode-diff-title">Bank View vs Budget View Difference <span class="help-tip" tabindex="0" data-tip="Bank View Known Expenses minus Budget View Known Expenses for the selected month. Budget View adds credit-card purchases; card-payment transfers are excluded from both.">?</span></div>
+      <div class="mode-diff-note" id="mode-diff-note">Run imports to view the month-level Bank View vs Budget View reconciliation. Results View affects only reconciliation-oriented metrics. Monthly Actual, Net Result, Actual YTD Spend, Budget Remaining, Annual Tracking and Annual Guidance always use the Budget basis (bank expenses + credit-card purchases, excluding card-payment transfers).</div>
     </section>
 
     <section class="panel flagged-panel" data-route="dashboard">
       <div class="panel-header">
         <h2>Flagged Transactions</h2>
-        <p class="flagged-subtitle">Transactions ≥ $10,000 (automatically excluded from category analysis)</p>
+        <p class="flagged-subtitle">Transactions ≥ $10,000 (automatically excluded from monthly, annual and category totals)</p>
       </div>
       <div id="flagged-transactions">Loading...</div>
     </section>
@@ -102,20 +102,20 @@
         <span class="legend-item"><span class="legend-swatch actual"></span>Actual to Date</span>
       </div>
       <div class="annual-summary-grid">
-        <article class="annual-card" title="Monthly baseline multiplied by 12 for the selected tracking year.">
-          <div class="annual-label">Annual Budget <span class="help-tip" tabindex="0" data-tip="Monthly baseline multiplied by 12 for this year.">?</span></div>
+        <article class="annual-card" title="Monthly Budget (from Budget.csv) multiplied by 12 for the selected tracking year.">
+          <div class="annual-label">Annual Budget <span class="help-tip" tabindex="0" data-tip="Monthly Budget (from Budget.csv) multiplied by 12 for this year.">?</span></div>
           <div class="annual-value" id="annual-budget">--</div>
         </article>
         <article class="annual-card" title="YTD income accumulated through the latest loaded month in the selected year.">
           <div class="annual-label">YTD Income <span class="help-tip" tabindex="0" data-tip="YTD income accumulated through the latest loaded month.">?</span></div>
           <div class="annual-value" id="annual-income-ytd">--</div>
         </article>
-        <article class="annual-card" title="Observed spending accumulated through the latest loaded month in the selected year.">
-          <div class="annual-label">Actual YTD Spend (Observed) <span class="help-tip" tabindex="0" data-tip="Observed spending accumulated through the latest loaded month.">?</span></div>
+        <article class="annual-card" title="Bank expenses plus credit-card purchases accumulated through the latest loaded month in the selected year, excluding card-payment transfers. Always uses the Budget basis, whichever Results View is selected.">
+          <div class="annual-label">Actual YTD Spend <span class="help-tip" tabindex="0" data-tip="Bank expenses plus credit-card purchases accumulated through the latest loaded month, excluding card-payment transfers. Always uses the Budget basis, whichever Results View is selected.">?</span></div>
           <div class="annual-value" id="annual-actual-ytd">--</div>
         </article>
-        <article class="annual-card" title="Annual budget minus observed year-to-date spending.">
-          <div class="annual-label">Budget Remaining <span class="help-tip" tabindex="0" data-tip="Annual budget minus observed year-to-date spending.">?</span></div>
+        <article class="annual-card" title="Annual budget minus Actual YTD Spend.">
+          <div class="annual-label">Budget Remaining <span class="help-tip" tabindex="0" data-tip="Annual budget minus Actual YTD Spend.">?</span></div>
           <div class="annual-value" id="annual-remaining">--</div>
         </article>
         <article class="annual-card" title="How much monthly spend needs to change in remaining months to align with annual budget.">
@@ -181,28 +181,28 @@
           <input id="card2-csv-input" type="file" accept=".csv,text/csv">
         </div>
         <div class="import-field calc-mode-field">
-          <label for="calc-mode-input">Calculation mode <span class="help-tip" tabindex="0" data-tip="Use Cashflow mode to match real bank balance movement (credits in, debits out). Use Budget mode to compare observed spending against baseline budget.">?</span></label>
-          <select id="calc-mode-input" title="Cashflow mode uses bank credits/debits. Budget mode uses observed spend (card purchases + bank expenses excluding card-payment transfers) for budget comparison.">
-            <option value="cashflow" selected>Cashflow actual (bank credits vs bank debits)</option>
-            <option value="budget">Budget + observed spending (advanced)</option>
+          <label for="calc-mode-input">Results View <span class="help-tip" tabindex="0" data-tip="Choose how the results table is displayed. Budget View: Bank expenses + credit-card purchases. Bank View: Bank activity only, useful for reconciliation.">?</span></label>
+          <select id="calc-mode-input" title="Bank View: bank debits excluding card-payment transfers, for reconciling to bank activity. Budget View: bank expenses plus credit-card purchases, excluding card-payment transfers. Monthly Actual and annual tracking always use the Budget basis.">
+            <option value="cashflow" selected>Bank View (reconcile to bank activity)</option>
+            <option value="budget">Budget View (bank expenses + credit-card purchases)</option>
           </select>
         </div>
       </div>
       <div class="import-actions">
-        <button class="btn btn-solid-dark" id="run-imports" title="Recompute dashboard results from uploaded raw files using the selected calculation mode.">Show Results in UI</button>
+        <button class="btn btn-solid-dark" id="run-imports" title="Recompute dashboard results from uploaded raw files, then show the selected Results View.">Show Results in UI</button>
         <button class="btn" id="clear-imports" title="Clear selected files from upload fields.">Clear Uploads</button>
       </div>
       <p class="import-help">
-        Priority path: use Cashflow actual mode for validation against bank balance trends.
+        Both Results Views are calculated on every import. Monthly Actual, Net Result, Actual YTD Spend, Annual Tracking and Annual Guidance always use the Budget basis; choose Bank View to reconcile the results table with bank activity.
       </p>
-      <p class="import-mode-note" id="pipeline-mode-summary">Known Expenses currently follows cashflow mode: all bank debits (including card payments).</p>
+      <p class="import-mode-note" id="pipeline-mode-summary">Known Expenses currently follows Bank View: bank debits excluding card-payment transfers.</p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Month</th>
               <th class="right">Income</th>
-              <th class="right" id="known-expenses-header">Known Expenses (Cashflow)</th>
+              <th class="right" id="known-expenses-header">Known Expenses (Bank View)</th>
               <th class="right">Net</th>
             </tr>
           </thead>
@@ -216,15 +216,15 @@
         <h2>How This Budget App Works</h2>
       </div>
       <ul class="notes-list">
-        <li><strong>Import Pipeline:</strong> Upload Chase bank CSV + 2 credit card CSVs to generate monthly cashflow and spending data.</li>
+        <li><strong>Import Pipeline:</strong> Upload Chase bank CSV + 2 credit card CSVs to generate monthly spending and reconciliation data.</li>
         <li><strong>Persistence:</strong> Last successful import is automatically saved and restored when you reload the app.</li>
-        <li><strong>Calculation Modes:</strong> Cashflow mode shows bank movement only. Budget mode combines bank expenses + observed credit card purchases for total spending comparison.</li>
+        <li><strong>Results View:</strong> Bank View shows bank debits excluding card-payment transfers, for reconciling to bank activity. Budget View combines bank expenses + credit-card purchases. The Results View affects only the import results (Known Expenses and Net), the Monthly Net Trend and Card Spend (Info). Monthly Actual, Net Result, Actual YTD Spend, Budget Remaining, Annual Tracking and Annual Guidance always use the Budget basis.</li>
         <li><strong>Budget Source:</strong> Monthly budget comes from <code>data/config/Budget.csv</code>, maintained via external Excel workbook.</li>
         <li><strong>Bank Categorization:</strong> Expense categories use <code>data/config/Bank rules.csv</code> rules applied in order (first match wins).</li>
         <li><strong>Credit Card Categories:</strong> Chase-provided category field used directly; uncategorized transactions tracked as blank.</li>
-        <li><strong>Outlier Handling:</strong> Transactions ≥ $10,000 are flagged as outliers and excluded from normal monthly analysis.</li>
+        <li><strong>Outlier Handling:</strong> Transactions ≥ $10,000 are flagged as outliers and excluded from monthly, annual and category totals.</li>
         <li><strong>Category Variance:</strong> Monthly category comparisons have timing limitations for irregular expenses (e.g., Taxes). See annual tracking for multi-month patterns.</li>
-        <li><strong>YTD Analysis:</strong> Year-to-date tracking and guidance are computed from monthly data; category-level YTD analysis is a future enhancement.</li>
+        <li><strong>YTD Analysis:</strong> Annual tracking and guidance use the Budget basis (bank expenses + credit-card purchases, excluding card-payment transfers). The YTD Category Budget vs Actual table totals categorized transactions only, so it can be lower than Actual YTD Spend when transactions are uncategorized or unmatched.</li>
       </ul>
     </section>
 
@@ -238,10 +238,10 @@
           <input id="profile-name-input" type="text" placeholder="Your name or household label" maxlength="80">
         </div>
         <div class="import-field">
-          <label for="profile-mode-input">Preferred calculation mode</label>
+          <label for="profile-mode-input">Preferred Results View</label>
           <select id="profile-mode-input">
-            <option value="cashflow">Cashflow actual (bank credits vs bank debits)</option>
-            <option value="budget">Budget + observed spending (advanced)</option>
+            <option value="cashflow">Bank View (reconcile to bank activity)</option>
+            <option value="budget">Budget View (bank expenses + credit-card purchases)</option>
           </select>
         </div>
 
@@ -250,7 +250,7 @@
         <button class="btn btn-solid-dark" id="save-profile">Save Profile</button>
         <button class="btn" id="reset-profile">Reset Profile</button>
       </div>
-      <p class="profile-status" id="profile-status">Your name and preferred calculation mode are saved in this browser.</p>
+      <p class="profile-status" id="profile-status">Your name and preferred Results View are saved in this browser.</p>
     </section>
   </main>
 

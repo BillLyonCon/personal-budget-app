@@ -5,6 +5,7 @@ const STORAGE_CATEGORIES_KEY = "budgetApp.categories.v1";
 const STORAGE_META_KEY = "budgetApp.meta.v1";
 const STORAGE_ROWS_CASHFLOW_KEY = "budgetApp.rows.cashflow.v1";
 const STORAGE_ROWS_BUDGET_KEY = "budgetApp.rows.budget.v1";
+const STORAGE_MODE_ROWS_IMPORTED_AT_KEY = "budgetApp.modeRowsImportedAt.v1";
 const STORAGE_PROFILE_KEY = "budgetApp.profile.v1";
 const STORAGE_OUTLIERS_KEY = "budgetApp.outliers.v1";
 const STORAGE_VENDOR_MAPPING_KEY = "budgetApp.vendorMapping.v1";
@@ -16,6 +17,7 @@ const OUTLIER_THRESHOLD = 10000; // Flag transactions >= $10,000
 
 const state = {
   rows: [],
+  budgetRows: [],
   route: "dashboard",
   categoryActualByMonth: {}, // { "2026-07": { food: 1847.50, gas: 150.00, ... } }
   categoryVarianceByMonth: {}, // { "2026-07": { food: { budget: 1500, actual: 1847.50, variance: -347.50 }, ... } }
@@ -123,10 +125,11 @@ function persistComputedState(metaOverride) {
   }
 }
 
-function persistModeRows(cashflowRows, budgetRows) {
+function persistModeRows(cashflowRows, budgetRows, importedAt) {
   try {
     localStorage.setItem(STORAGE_ROWS_CASHFLOW_KEY, JSON.stringify(cashflowRows || []));
     localStorage.setItem(STORAGE_ROWS_BUDGET_KEY, JSON.stringify(budgetRows || []));
+    localStorage.setItem(STORAGE_MODE_ROWS_IMPORTED_AT_KEY, importedAt);
   } catch (_) {
     // Ignore storage failures.
   }
@@ -201,15 +204,16 @@ function renderModeDifferenceCallout(month) {
   const modeInput = document.getElementById("calc-mode-input");
   const activeMode = (modeInput?.value || state.meta.calcMode || "cashflow") === "budget" ? "budget" : "cashflow";
   const modeLine = activeMode === "budget"
-    ? "Showing Budget mode: Known Expenses = card purchases + bank expenses excluding card-payment transfers."
-    : "Showing Cashflow mode: Known Expenses = all bank debits excluding card-payment transfers.";
+    ? "Showing Budget View: Known Expenses = bank expenses + credit-card purchases, excluding card-payment transfers."
+    : "Showing Bank View: Known Expenses = bank debits excluding card-payment transfers.";
+  const scopeLine = "Results View affects only reconciliation-oriented metrics. Monthly Actual, Net Result, Actual YTD Spend, Budget Remaining, Annual Tracking and Annual Guidance always use the Budget basis (bank expenses + credit-card purchases, excluding card-payment transfers).";
 
   const cashflowKnown = getKnownForMonthFromModeRows(month, "cashflow");
   const budgetKnown = getKnownForMonthFromModeRows(month, "budget");
 
   if (!Number.isFinite(cashflowKnown) || !Number.isFinite(budgetKnown)) {
     note.classList.remove("mode-diff-positive", "mode-diff-negative");
-    note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>Mode reconciliation appears after a pipeline import is available for both modes.`;
+    note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${scopeLine}<br>View reconciliation appears after a pipeline import is available for both views.`;
     return;
   }
 
@@ -218,18 +222,18 @@ function renderModeDifferenceCallout(month) {
   note.classList.remove("mode-diff-positive", "mode-diff-negative");
 
   if (absDiff < 0.01) {
-    note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${month}: <span class="mode-diff-value">No timing difference.</span> Cashflow and Budget known expenses are aligned.`;
+    note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${scopeLine}<br>${month}: <span class="mode-diff-value">No difference.</span> Bank View and Budget View Known Expenses are aligned.`;
     return;
   }
 
   if (diff > 0) {
     note.classList.add("mode-diff-positive");
-    note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${month}: Cashflow known expenses are <span class="mode-diff-value">${money.format(absDiff)} higher</span> than Budget due to card payment timing (typically prior-cycle card balances being paid this month).`;
+    note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${scopeLine}<br>${month}: Bank View Known Expenses are <span class="mode-diff-value">${money.format(absDiff)} higher</span> than Budget View Known Expenses for this month.`;
     return;
   }
 
   note.classList.add("mode-diff-negative");
-  note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${month}: Budget known expenses are <span class="mode-diff-value">${money.format(absDiff)} higher</span> than Cashflow for this month.`;
+  note.innerHTML = `<span class="mode-diff-value">${modeLine}</span><br>${scopeLine}<br>${month}: Budget View Known Expenses are <span class="mode-diff-value">${money.format(absDiff)} higher</span> than Bank View because they include credit-card purchases.`;
 }
 
 function tryRestoreComputedState() {
@@ -246,6 +250,16 @@ function tryRestoreComputedState() {
 
     const rawMeta = localStorage.getItem(STORAGE_META_KEY);
     state.meta = rawMeta ? JSON.parse(rawMeta) : { source: "", importedAt: "", calcMode: "cashflow" };
+
+    const modeRowsImportedAt = localStorage.getItem(STORAGE_MODE_ROWS_IMPORTED_AT_KEY);
+    state.budgetRows = modeRowsImportedAt
+      && state.meta.importedAt
+      && modeRowsImportedAt === state.meta.importedAt
+      ? loadSavedRowsForMode("budget")
+      : [];
+    if (!state.budgetRows.length && state.meta.calcMode === "budget") {
+      state.budgetRows = normalizeRowsForMode(state.rows, "budget");
+    }
 
     const rawOutliers = localStorage.getItem(STORAGE_OUTLIERS_KEY);
     state.outliersByMonth = rawOutliers ? JSON.parse(rawOutliers) : {};
@@ -1255,14 +1269,14 @@ function updatePipelineKnownExpensesDefinition(modeOverride) {
 
   if (header) {
     header.textContent = normalizedMode === "budget"
-      ? "Known Expenses (Budget)"
-      : "Known Expenses (Cashflow)";
+      ? "Known Expenses (Budget View)"
+      : "Known Expenses (Bank View)";
   }
 
   if (summary) {
     summary.textContent = normalizedMode === "budget"
-      ? "Combines bank expenses with observed credit-card purchases to show total spending regardless of when the card bill is paid. Best for comparing actual spending with the budget."
-      : "Uses bank credits and bank expenses to show cash movement through the bank account. Credit-card purchases are informational and are not added to Known Expenses.";
+      ? "Budget View combines bank expenses (excluding card-payment transfers) with credit-card purchases to show total spending regardless of when the card bill is paid. This is the basis used for Monthly Actual and annual tracking."
+      : "Bank View uses bank credits and bank expenses (excluding card-payment transfers) for reconciling to bank activity. Credit-card purchases are not added to Known Expenses in this view; Monthly Actual and annual tracking still include them.";
   }
 }
 
@@ -1667,8 +1681,32 @@ function pointsToPolyline(points) {
 }
 
 function computeAnnualTracking(year) {
-  const yearRows = rowsForYear(year);
+  const yearRows = (state.budgetRows || [])
+    .filter((r) => r && typeof r === "object" && yearFromMonth(r.month) === year)
+    .slice()
+    .sort((a, b) => String(a.month || "").localeCompare(String(b.month || "")));
   if (!yearRows.length) return null;
+
+  const seenMonths = new Set();
+  for (const row of yearRows) {
+    const month = String(row.month || "");
+    const hasBankField = Object.prototype.hasOwnProperty.call(row, "bankExpensesObserved");
+    const hasCardField = Object.prototype.hasOwnProperty.call(row, "cardPurchasesObserved");
+    const hasObservedFields = hasBankField && hasCardField;
+    const hasKnownField = Object.prototype.hasOwnProperty.call(row, "knownExpensesTotal");
+    const isValidAmount = (value) => value !== null
+      && value !== undefined
+      && String(value).trim() !== ""
+      && Number.isFinite(Number(String(value).replace(/[$,]/g, "")));
+    const hasValidSpending = hasObservedFields
+      ? isValidAmount(row.bankExpensesObserved) && isValidAmount(row.cardPurchasesObserved)
+      : hasKnownField && isValidAmount(row.knownExpensesTotal);
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !hasValidSpending || seenMonths.has(month)) {
+      return null;
+    }
+    seenMonths.add(month);
+  }
 
   // Phase 5: Get monthly budget from Budget.csv sum instead of row.baselineExpenses
   const monthlyBudget = toNum(state.budgetConfigValidation?.sumAllBudgets || 0);
@@ -1680,19 +1718,15 @@ function computeAnnualTracking(year) {
     const mi = monthIndexFromMonth(r.month);
     if (!mi) return;
 
-    const hasBankField = Object.prototype.hasOwnProperty.call(r, "bankExpensesObserved");
-    const hasCardField = Object.prototype.hasOwnProperty.call(r, "cardPurchasesObserved");
+    const hasObservedFields = Object.prototype.hasOwnProperty.call(r, "bankExpensesObserved")
+      && Object.prototype.hasOwnProperty.call(r, "cardPurchasesObserved");
     const bank = toNum(r.bankExpensesObserved);
     const card = toNum(r.cardPurchasesObserved);
     const known = toNum(r.knownExpensesTotal);
 
-    // If row is cashflow-like (known ~= bank), use bank only; otherwise use bank+card.
-    const isCashflowLike = Math.abs(known - bank) < 0.01;
-    const observed = isCashflowLike ? bank : (bank + card);
-
-    // Prefer observed spending to avoid baseline double-counting.
-    actualByMonth[mi] = (hasBankField || hasCardField)
-      ? observed
+    // Budget rows exclude card-payment transfers and include eligible card purchases.
+    actualByMonth[mi] = hasObservedFields
+      ? bank + card
       : known;
 
     // Collect income by month
@@ -1773,7 +1807,7 @@ function renderAnnualSummary(annual) {
   annualRemainingEl.textContent = money.format(annual.remainingBudget);
 
   if (annual.remainingMonths <= 0) {
-    annualReductionEl.textContent = "Year complete";
+    annualReductionEl.textContent = "N/A (December loaded)";
   } else if (annual.remainingBudget <= 0) {
     annualReductionEl.textContent = "Already over annual";
   } else {
@@ -1788,7 +1822,7 @@ function renderDashboardTrendlines() {
   const annual = computeAnnualTracking(state.selectedYear);
   if (!annual) {
     resetAnnualSummary();
-    container.innerHTML = '<div class="line-empty">No annual data available for the selected year.</div>';
+    container.innerHTML = '<div class="line-empty">No annual data is available for the selected year. If you imported before this update, re-import your bank and credit-card statements.</div>';
     return;
   }
   renderAnnualSummary(annual);
@@ -1869,7 +1903,7 @@ function renderSpikeNarrative() {
 
   const annual = computeAnnualTracking(state.selectedYear);
   if (!annual) {
-    container.innerHTML = '<div class="spike-callout">Load data to see annual tracking guidance.</div>';
+    container.innerHTML = '<div class="spike-callout">No annual data is available for the selected year. If you imported before this update, re-import your bank and credit-card statements to see annual guidance.</div>';
     return;
   }
 
@@ -1881,21 +1915,21 @@ function renderSpikeNarrative() {
 
   let actionText = "";
   if (annual.remainingMonths <= 0) {
-    actionText = `Year is complete. Final variance is ${varianceAbs} ${varianceDirection} the YTD budget pace.`;
+    actionText = `December data is loaded, so no later months remain to adjust. Variance is ${varianceAbs} ${varianceDirection} the full-year budget. If December is only partly imported, this will change once the rest of the month is included.`;
   } else if (annual.remainingBudget <= 0) {
     actionText = `You are already ${money.format(Math.abs(annual.remainingBudget))} over the full-year budget. Even zero spend for remaining months cannot fully recover this year.`;
   } else if (annual.targetMonthlyForRemaining >= annual.monthlyBudget) {
     const headroom = annual.targetMonthlyForRemaining - annual.monthlyBudget;
-    actionText = `You are tracking under annual budget pace. Remaining months can average up to ${money.format(annual.targetMonthlyForRemaining)} (${money.format(headroom)} above your monthly baseline) and still finish within annual budget.`;
+    actionText = `You are tracking under annual budget pace. Remaining months can average up to ${money.format(annual.targetMonthlyForRemaining)} (${money.format(headroom)} above your Monthly Budget) and still finish within annual budget.`;
   } else {
-    actionText = `To align to the annual budget, remaining months should average ${money.format(annual.targetMonthlyForRemaining)} each, which is a reduction of ${money.format(annual.neededReductionPerMonth)} per month from your current monthly budget baseline.`;
+    actionText = `To align to the annual budget, remaining months should average ${money.format(annual.targetMonthlyForRemaining)} each, which is a reduction of ${money.format(annual.neededReductionPerMonth)} per month from your current Monthly Budget.`;
   }
 
   container.innerHTML = `
-    <div class="spike-callout">Annual budget is ${money.format(annual.annualBudget)}. Through ${monthLabel}, observed spending is ${money.format(annual.actualYtd)} vs budget-to-date ${money.format(annual.budgetYtd)} (${varianceAbs} ${varianceDirection}).</div>
+    <div class="spike-callout">Annual budget is ${money.format(annual.annualBudget)}. Through ${monthLabel}, actual spending (bank expenses plus credit-card purchases, excluding card-payment transfers) is ${money.format(annual.actualYtd)} vs budget-to-date ${money.format(annual.budgetYtd)} (${varianceAbs} ${varianceDirection}).</div>
     <ul>
       <li><strong>Budget remaining:</strong> ${money.format(annual.remainingBudget)} across ${annual.remainingMonths} months.</li>
-      <li><strong>Current monthly budget baseline:</strong> ${money.format(annual.monthlyBudget)}.</li>
+      <li><strong>Current Monthly Budget:</strong> ${money.format(annual.monthlyBudget)}.</li>
     </ul>
     <div>${actionText}</div>
   `;
@@ -2016,8 +2050,8 @@ async function runRawImports() {
         window.location.hash = "dashboard";
         const when = formatImportedAt(state.meta.importedAt);
         setStatus(when
-          ? `Reused last pipeline import (${calcMode} mode) from ${when}. Upload new files only when you want fresh month-end data.`
-          : `Reused last pipeline import (${calcMode} mode). Upload new files only when you want a data refresh.`);
+          ? `Reused last pipeline import (${calcMode === "budget" ? "Budget View" : "Bank View"}) from ${when}. Upload new files only when you want fresh month-end data.`
+          : `Reused last pipeline import (${calcMode === "budget" ? "Budget View" : "Bank View"}). Upload new files only when you want a data refresh.`);
         return;
       }
 
@@ -2039,18 +2073,20 @@ async function runRawImports() {
       return;
     }
 
+    const importedAt = new Date().toISOString();
     state.rows = built;
+    state.budgetRows = builtBudget;
     // categoryActualByMonth is already set by buildSnapshotFromRawUploads - don't overwrite it
-    persistModeRows(builtCashflow, builtBudget);
-    persistComputedState({ source: "pipeline-import", importedAt: new Date().toISOString(), calcMode });
+    persistModeRows(builtCashflow, builtBudget, importedAt);
+    persistComputedState({ source: "pipeline-import", importedAt, calcMode });
     renderAll();
     updatePipelineKnownExpensesDefinition(calcMode);
     applyRoute("dashboard");
     window.location.hash = "dashboard";
     if (calcMode === "cashflow") {
-      setStatus(`UI updated (${built.length} months): Cashflow mode uses bank credits and bank expenses to show cash movement. Credit-card purchases are informational only.`);
+      setStatus(`UI updated (${built.length} months): Bank View shows bank credits and bank expenses (excluding card-payment transfers) for reconciling to bank activity. Monthly Actual and annual tracking still include credit-card purchases.`);
     } else {
-      setStatus(`UI updated (${built.length} months): Budget mode combines bank expenses with observed credit-card purchases to show total spending regardless of payment timing.`);
+      setStatus(`UI updated (${built.length} months): Budget View combines bank expenses with credit-card purchases to show total spending regardless of payment timing.`);
     }
   } catch (err) {
     setStatus(`Import failed: ${err.message}`);
@@ -2071,9 +2107,9 @@ function updateCalcModeTooltip() {
   if (!calc) return;
   const mode = calc.value || "cashflow";
   if (mode === "budget") {
-    calc.title = "Use Budget mode for planning. Known expenses use observed spend (card purchases + bank expenses excluding card-payment transfers), compared against baseline budget.";
+    calc.title = "Budget View: bank expenses plus credit-card purchases, excluding card-payment transfers, compared against Monthly Budget. This is the basis for Monthly Actual and annual tracking.";
   } else {
-    calc.title = "Use Cashflow mode to validate against bank balance movement. Known expenses use bank debits (including card payments).";
+    calc.title = "Bank View: reconcile to bank activity. Known Expenses use bank debits excluding card-payment transfers. Monthly Actual and annual tracking still use the Budget basis.";
   }
 }
 
@@ -2105,7 +2141,7 @@ function updateRunImportsState() {
   const canReuse = hasSavedPipelineImport();
   runBtn.disabled = !(ready || canReuse);
   if (ready) {
-    runBtn.title = "Recompute dashboard results from uploaded raw files using the selected calculation mode.";
+    runBtn.title = "Recompute dashboard results from uploaded raw files, then show the selected Results View.";
   } else if (canReuse) {
     runBtn.title = "No new files selected. This will reuse your last saved pipeline import.";
   } else {
@@ -2177,10 +2213,10 @@ function bindUi() {
       if (applied) {
         const when = formatImportedAt(state.meta.importedAt);
         setStatus(when
-          ? `Switched view to ${mode} mode using saved pipeline import from ${when}.`
-          : `Switched view to ${mode} mode using saved pipeline import.`);
+          ? `Switched Results View to ${mode === "budget" ? "Budget View" : "Bank View"} using saved pipeline import from ${when}.`
+          : `Switched Results View to ${mode === "budget" ? "Budget View" : "Bank View"} using saved pipeline import.`);
       } else {
-        setStatus("Mode cache not available yet for this saved import. Run one fresh import with files to enable instant mode switching.");
+        setStatus("Results View cache not available yet for this saved import. Run one fresh import with files to enable instant view switching.");
       }
     });
     updateCalcModeTooltip();
@@ -2253,8 +2289,8 @@ function bindUi() {
 
         const when = formatImportedAt(state.meta.importedAt);
         setStatus(when
-          ? `Restored last pipeline import (${calcMode} mode) from ${when}.`
-          : `Restored last pipeline import (${calcMode} mode).`);
+          ? `Restored last pipeline import (${calcMode === "budget" ? "Budget View" : "Bank View"}) from ${when}.`
+          : `Restored last pipeline import (${calcMode === "budget" ? "Budget View" : "Bank View"}).`);
       } else {
         console.log("[INIT] No saved pipeline import found");
         setStatus("No data loaded. Use Import Pipeline to upload statements.");
