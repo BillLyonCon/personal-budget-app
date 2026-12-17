@@ -1065,7 +1065,7 @@ function buildSnapshotFromRawUploads(bankRows, cardRows1, cardRows2, calcMode) {
       state.phase3Stats.bankTransactionsMatched++;
       addCategory(categoryByMonth, month, ruleMatch.category, Math.abs(amount));
     } else {
-      // No rule matched - transaction is unmatched, do not add to categoryActualByMonth
+      addCategory(categoryByMonth, month, "uncategorized", Math.abs(amount));
       state.phase3Stats.bankTransactionsUnmatched.push({
         month,
         description: desc,
@@ -1112,6 +1112,7 @@ function buildSnapshotFromRawUploads(bankRows, cardRows1, cardRows2, calcMode) {
           description: desc,
           amount: Math.abs(amount),
         });
+        addCategory(categoryByMonth, month, "uncategorized", Math.abs(amount));
         console.log(`[CARD BLANK] Chase Category missing for: "${desc}" ($${Math.abs(amount).toFixed(2)})`);
       }
       // ===== End Phase 3 Credit Card Categorization =====
@@ -1807,7 +1808,7 @@ function renderAnnualSummary(annual) {
   annualRemainingEl.textContent = money.format(annual.remainingBudget);
 
   if (annual.remainingMonths <= 0) {
-    annualReductionEl.textContent = "N/A (December loaded)";
+    annualReductionEl.textContent = "N/A (Dec data)";
   } else if (annual.remainingBudget <= 0) {
     annualReductionEl.textContent = "Already over annual";
   } else {

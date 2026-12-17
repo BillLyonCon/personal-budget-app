@@ -98,6 +98,64 @@ function runAnnualBasisTest() {
   closeTo(categoryActuals, 85534.51, "Category Actuals remain unchanged");
 }
 
+function runUncategorizedReportingTest() {
+  const { context } = createAppContext();
+  const bankRows = [
+    { "Posting Date": "01/05/2026", Amount: "-25.00", Description: "UNKNOWN MERCHANT" },
+    { "Posting Date": "01/06/2026", Amount: "-40.00", Description: "PUBLIX CHECK", "Check or Slip #": "5355" },
+    { "Posting Date": "01/07/2026", Amount: "-10.00", Description: "PUBLIX STORE" },
+    { "Posting Date": "01/08/2026", Amount: "-10000.00", Description: "UNKNOWN LARGE" },
+    { "Posting Date": "01/09/2026", Amount: "-60.00", Description: "Payment to Chase Card" },
+    { "Posting Date": "01/10/2026", Amount: "500.00", Description: "PAYROLL" },
+  ];
+  const cardRows = [
+    { Type: "Sale", Amount: "-15.75", "Post Date": "01/11/2026", Description: "BLANK CATEGORY", Category: "" },
+    { Type: "Sale", Amount: "-20.00", "Post Date": "01/12/2026", Description: "CATEGORIZED", Category: "Shopping" },
+    { Type: "Return", Amount: "-40.00", "Post Date": "01/13/2026", Description: "RETURN", Category: "" },
+    { Type: "Sale", Amount: "-10000.00", "Post Date": "01/14/2026", Description: "CARD OUTLIER", Category: "" },
+    { Type: "Sale", Amount: "10.00", "Post Date": "01/15/2026", Description: "POSITIVE SALE", Category: "" },
+  ];
+
+  vm.runInContext(`
+    state.checkOverrides = { "5355": { category: "Home", subcategory: "" } };
+    state.bankRulesRows = [{ matchText: "publix", category: "Groceries", subcategory: "" }];
+  `, context);
+
+  const budgetRows = vm.runInContext(
+    `buildSnapshotFromRawUploads(${JSON.stringify(bankRows)}, ${JSON.stringify(cardRows)}, [], "budget")`,
+    context,
+  );
+  vm.runInContext(`
+    state.rows = ${JSON.stringify(budgetRows)};
+    state.budgetRows = ${JSON.stringify(budgetRows)};
+    state.budgetByCategory = { Home: 100, Groceries: 100, Shopping: 100 };
+    state.budgetConfigValidation = { sumAllBudgets: 300 };
+  `, context);
+
+  const monthlyRow = budgetRows[0];
+  closeTo(monthlyRow.bankExpensesObserved, 75, "eligible bank expenses");
+  closeTo(monthlyRow.cardPurchasesObserved, 35.75, "eligible card purchases");
+
+  const categoryMap = vm.runInContext("state.categoryActualByMonth['2026-01']", context);
+  closeTo(categoryMap.uncategorized, 40.75, "unmatched bank and blank-category card actuals");
+  closeTo(categoryMap.Home, 40, "check override precedence");
+  closeTo(categoryMap.Groceries, 10, "Bank Rule category");
+  closeTo(categoryMap.Shopping, 20, "Chase card category");
+
+  const analysis = vm.runInContext("computeYtdCategoryAnalysis('2026')", context);
+  const uncategorized = analysis.categories.find((category) => category.category === "uncategorized");
+  assert.ok(uncategorized, "YTD table data should include Uncategorized");
+  assert.strictEqual(uncategorized.displayName, "Uncategorized");
+  closeTo(uncategorized.ytdBudget, 0, "Uncategorized YTD Budget");
+  closeTo(uncategorized.ytdActual, 40.75, "Uncategorized YTD Actual");
+  closeTo(uncategorized.variance, 40.75, "Uncategorized variance");
+
+  const categoryActuals = analysis.categories.reduce((sum, category) => sum + category.ytdActual, 0);
+  const annual = vm.runInContext("computeAnnualTracking('2026')", context);
+  closeTo(categoryActuals, 110.75, "category actuals reconcile to eligible spending");
+  closeTo(annual.actualYtd, 110.75, "Option B Actual YTD remains unchanged");
+}
+
 function runRestoreTest() {
   const budgetRows = [{
     month: "2026-08",
@@ -217,6 +275,7 @@ function runStorageReadFailureTest() {
 
 const tests = [
   ["annual outputs use Budget rows while Cashflow is active, leaving category actuals unchanged", runAnnualBasisTest],
+  ["uncategorized spending appears in YTD categories without changing eligible spending totals", runUncategorizedReportingTest],
   ["restoration loads Budget-mode rows independently", runRestoreTest],
   ["restoration rejects Budget rows from a different import", runMismatchedSavedRowsTest],
   ["legacy active Budget rows can supply annual reporting", runLegacyBudgetRestoreTest],
