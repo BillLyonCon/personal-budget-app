@@ -74,9 +74,10 @@
         <div class="kpi-label">Bank Expenses <span class="help-tip" tabindex="0" data-tip="Bank debit expenses for the selected month, excluding card-payment transfers.">?</span></div>
         <div class="kpi-value" id="kpi-bank">--</div>
       </article>
-      <article class="kpi-card" title="Monthly budget total from the current Budget.csv configuration.">
-        <div class="kpi-label">Monthly Budget <span class="help-tip" tabindex="0" data-tip="Monthly budget total from the current Budget.csv configuration.">?</span></div>
+      <article class="kpi-card" title="Monthly budget total from the selected tracking year's Budget_<year>.csv file.">
+        <div class="kpi-label">Monthly Budget <span class="help-tip" tabindex="0" data-tip="Monthly budget total from the selected tracking year's budget file.">?</span></div>
         <div class="kpi-value" id="kpi-base">--</div>
+        <div id="budget-source-status" role="status" aria-live="polite"></div>
       </article>
     </section>
 
@@ -98,12 +99,12 @@
         <h2>Annualized Budget Tracking (Cumulative)</h2>
       </div>
       <div class="line-legend">
-        <span class="legend-item"><span class="legend-swatch budget"></span>Budget to Date</span>
-        <span class="legend-item"><span class="legend-swatch actual"></span>Actual to Date</span>
+        <span class="legend-item" id="budget-legend-item"><span class="legend-swatch budget"></span>Budget to Date</span>
+        <span class="legend-item" id="actual-legend-item"><span class="legend-swatch actual"></span>Actual to Date</span>
       </div>
       <div class="annual-summary-grid">
-        <article class="annual-card" title="Monthly Budget (from Budget.csv) multiplied by 12 for the selected tracking year.">
-          <div class="annual-label">Annual Budget <span class="help-tip" tabindex="0" data-tip="Monthly Budget (from Budget.csv) multiplied by 12 for this year.">?</span></div>
+        <article class="annual-card" title="Monthly Budget from the selected tracking year's Budget_<year>.csv file multiplied by 12.">
+          <div class="annual-label">Annual Budget <span class="help-tip" tabindex="0" data-tip="Monthly Budget from the selected tracking year's budget file multiplied by 12.">?</span></div>
           <div class="annual-value" id="annual-budget">--</div>
         </article>
         <article class="annual-card" title="YTD income accumulated through the latest loaded month in the selected year.">
@@ -141,7 +142,7 @@
         <thead>
           <tr>
             <th>Category</th>
-            <th class="numeric">YTD Budget</th>
+            <th class="numeric" id="ytd-category-budget-heading">YTD Budget</th>
             <th class="numeric">YTD Actual</th>
             <th class="numeric">Variance</th>
           </tr>
@@ -219,7 +220,7 @@
         <li><strong>Import Pipeline:</strong> Upload Chase bank CSV + 2 credit card CSVs to generate monthly spending and reconciliation data.</li>
         <li><strong>Persistence:</strong> Last successful import is automatically saved and restored when you reload the app.</li>
         <li><strong>Results View:</strong> Bank View shows bank debits excluding card-payment transfers, for reconciling to bank activity. Budget View combines bank expenses + credit-card purchases. The Results View affects only the import results (Known Expenses and Net), the Monthly Net Trend and Card Spend (Info). Monthly Actual, Net Result, Actual YTD Spend, Budget Remaining, Annual Tracking and Annual Guidance always use the Budget basis.</li>
-        <li><strong>Budget Source:</strong> Monthly budget comes from <code>data/config/Budget.csv</code>, maintained via external Excel workbook.</li>
+        <li><strong>Budget Source:</strong> Monthly budget comes from <code>data/config/Budget_&lt;year&gt;.csv</code> for the selected tracking year, maintained via external Excel workbook. Missing or invalid yearly budgets are shown as unavailable; the legacy <code>Budget.csv</code> is not used as a fallback.</li>
         <li><strong>Bank Categorization:</strong> Expense categories use <code>data/config/Bank rules.csv</code> rules applied in order (first match wins).</li>
         <li><strong>Credit Card Categories:</strong> Chase-provided category field used directly; uncategorized transactions tracked as blank.</li>
         <li><strong>Outlier Handling:</strong> Transactions ≥ $10,000 are flagged as outliers and excluded from monthly, annual and category totals.</li>

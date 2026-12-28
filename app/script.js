@@ -35,10 +35,14 @@ const state = {
     calcMode: "cashflow",
   },
   // Phase 2: Configuration loading
-  budgetConfigRows: [], // Parsed rows from Budget.csv
+  budgetConfigRows: [], // Parsed rows from the selected year's budget CSV
+  budgetConfigYear: "",
+  budgetConfigStatus: "unloaded",
+  budgetConfigError: "",
+  budgetConfigRequestId: 0,
   bankRulesRows: [], // Parsed rows from Bank rules.csv
   checkOverrides: {}, // Check Number -> {category, subcategory} from Check overrides.csv
-  budgetConfigValidation: {}, // Validation results from Budget.csv parsing
+  budgetConfigValidation: {}, // Validation results from the selected year's budget CSV
   bankRulesValidation: {}, // Validation results from Bank rules.csv parsing
   // Phase 3: Categorization statistics
   phase3Stats: {
@@ -65,12 +69,14 @@ const money = new Intl.NumberFormat("en-US", {
 });
 
 const MONTH_NAMES_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const CONFIGURED_BUDGET_YEARS = ["2026", "2027"];
 
 function parseCsv(csvText) {
   const lines = csvText.split(/\r?\n/).filter(Boolean);
   if (lines.length < 2) return [];
 
   const header = splitCsvLine(lines[0]);
+  if (header.length) header[0] = header[0].replace(/^\uFEFF/, "");
   return lines.slice(1).map((line) => {
     const values = splitCsvLine(line);
     const row = {};
@@ -148,7 +154,7 @@ function loadSavedRowsForMode(mode) {
   }
 }
 
-function applySavedModeRows(mode) {
+function applySavedModeRows(mode, render = true) {
   const rows = loadSavedRowsForMode(mode);
   if (!rows.length) return false;
   state.rows = normalizeRowsForMode(rows, mode);
@@ -156,7 +162,7 @@ function applySavedModeRows(mode) {
     ...state.meta,
     calcMode: mode === "budget" ? "budget" : "cashflow",
   };
-  renderAll();
+  if (render) renderAll();
   return true;
 }
 
@@ -601,6 +607,7 @@ function parseBudgetConfigCsv(csvText) {
       missingCategory: 0,
       missingSubcategory: 0,
       missingBudget: 0,
+      invalidBudget: 0,
       blankBudget: 0,
       sumAllBudgets: 0,
       budgetByCategory: {}, // For reporting only
@@ -619,6 +626,7 @@ function parseBudgetConfigCsv(csvText) {
 
       // Parse budget value
       const budget = cleanCurrencyValue(budgetStr);
+      const numericBudgetStr = budgetStr.replace(/[$,]/g, "").trim();
 
       // Validation checks
       if (!category) {
@@ -632,6 +640,10 @@ function parseBudgetConfigCsv(csvText) {
       if (!budgetStr) {
         validation.missingBudget++;
         validation.errors.push(`Row ${idx + 2}: Missing Monthly Budget`);
+      }
+      if (budgetStr && (!numericBudgetStr || !Number.isFinite(Number(numericBudgetStr)))) {
+        validation.invalidBudget++;
+        validation.errors.push(`Row ${idx + 2}: Invalid Monthly Budget`);
       }
       if (budgetStr && budget === 0) {
         validation.blankBudget++;
@@ -747,46 +759,101 @@ function parseBankRulesCsv(csvText) {
   }
 }
 
-async function loadBudgetConfig() {
-  const configPath = "../data/config/Budget.csv";
+function hasBudgetConfig(year) {
+  return state.budgetConfigStatus === "loaded" && state.budgetConfigYear === String(year || "");
+}
+
+function budgetConfigMessage(year) {
+  const rawYear = String(year || "");
+  if (!/^\d{4}$/.test(rawYear)) return "Budget unavailable: no valid tracking year is selected.";
+  const selectedYear = rawYear;
+  const fileName = `Budget_${selectedYear}.csv`;
+  if (state.budgetConfigYear === selectedYear) {
+    if (state.budgetConfigStatus === "loaded") return `Source: data/config/${fileName}`;
+    if (state.budgetConfigStatus === "loading") return `Loading data/config/${fileName}...`;
+    if (state.budgetConfigError) return state.budgetConfigError;
+  }
+  return `Budget unavailable: data/config/${fileName} has not been loaded.`;
+}
+
+function renderBudgetConfigStatus(year = state.selectedYear) {
+  const status = document.getElementById("budget-source-status");
+  if (status) status.textContent = budgetConfigMessage(year);
+}
+
+async function loadBudgetConfig(year) {
+  const selectedYear = String(year || "");
+  if (/^\d{4}$/.test(selectedYear) && hasBudgetConfig(selectedYear)) return true;
+
+  const requestId = ++state.budgetConfigRequestId;
+  const fileName = `Budget_${selectedYear}.csv`;
+  const configPath = `../data/config/${fileName}`;
+  state.budgetConfigYear = selectedYear;
+  state.budgetConfigStatus = "loading";
+  state.budgetConfigError = "";
+  state.budgetConfigRows = [];
+  state.budgetConfigValidation = null;
+  state.budgetByCategory = {};
+  renderBudgetConfigStatus(selectedYear);
+
+  if (!/^\d{4}$/.test(selectedYear)) {
+    state.budgetConfigStatus = "unavailable";
+    state.budgetConfigError = "Budget unavailable: no valid tracking year is selected.";
+    renderBudgetConfigStatus(selectedYear);
+    return false;
+  }
+
   try {
     console.log("[BUDGET CONFIG] Loading from:", configPath);
     const text = await readTextFromUrl(configPath);
     const { parsed, validation } = parseBudgetConfigCsv(text);
+    const valid = parsed.length > 0
+      && validation.errors.length === 0
+      && Number.isFinite(validation.sumAllBudgets);
+
+    if (requestId !== state.budgetConfigRequestId) return false;
+
     state.budgetConfigRows = parsed;
     state.budgetConfigValidation = validation;
-    console.log("[BUDGET CONFIG] Loaded", parsed.length, "rows, valid:", validation.validRows);
-    console.log("[BUDGET CONFIG] Sum of all monthly budgets:", validation.sumAllBudgets);
-    
-    // PHASE 4: Populate budgetByCategory from parsed Budget.csv
-    // Group monthly budgets by Category (sum multiple subcategories)
+    if (!valid) {
+      const details = validation.errors.length
+        ? validation.errors.slice(0, 3).join("; ")
+        : "no valid budget rows were found";
+      state.budgetConfigStatus = "unavailable";
+      state.budgetConfigError = `Budget unavailable: ${fileName} is invalid: ${details}.`;
+      state.budgetByCategory = {};
+      console.warn("[BUDGET CONFIG]", state.budgetConfigError);
+      renderBudgetConfigStatus(selectedYear);
+      return false;
+    }
+
     const budgetByCategory = {};
     Object.entries(validation.budgetByCategory).forEach(([category, budget]) => {
-      // Use category name as-is (case-sensitive matching to existing transactions)
       budgetByCategory[category] = budget;
     });
-    
-    // Replace hardcoded budget source with Budget.csv data
+
     state.budgetByCategory = budgetByCategory;
-    console.log("[PHASE 4] Populated budgetByCategory from Budget.csv:", Object.keys(budgetByCategory).length, "categories");
-    console.log("[PHASE 4] Total monthly budget:", validation.sumAllBudgets);
-    Object.entries(budgetByCategory).slice(0, 5).forEach(([cat, amt]) => {
-      console.log(`  "${cat}": $${amt.toFixed(2)}`);
-    });
-    
-    return { success: true, parsed, validation };
+    state.budgetConfigStatus = "loaded";
+    console.log("[BUDGET CONFIG] Loaded", parsed.length, "rows, valid:", validation.validRows);
+    console.log("[BUDGET CONFIG] Sum of all monthly budgets:", validation.sumAllBudgets);
+    renderBudgetConfigStatus(selectedYear);
+    return true;
   } catch (e) {
-    console.warn("[BUDGET CONFIG] Could not load:", e.message);
+    if (requestId !== state.budgetConfigRequestId) return false;
+    state.budgetConfigStatus = "unavailable";
+    state.budgetConfigError = `Budget unavailable: could not load data/config/${fileName}.`;
     state.budgetConfigRows = [];
     state.budgetConfigValidation = {
       totalRows: 0,
       validRows: 0,
-      errors: [String(e)],
+      errors: [state.budgetConfigError],
       sumAllBudgets: 0,
       budgetByCategory: {},
     };
     state.budgetByCategory = {};
-    return { success: false, error: String(e) };
+    console.warn("[BUDGET CONFIG]", state.budgetConfigError, e);
+    renderBudgetConfigStatus(selectedYear);
+    return false;
   }
 }
 
@@ -842,7 +909,7 @@ async function loadCheckOverrides() {
 
 async function loadAndValidateConfiguration() {
   console.log("[CONFIG] Starting Phase 2: Configuration loading");
-  const budgetResult = await loadBudgetConfig();
+  const budgetResult = await loadBudgetConfig(state.selectedYear);
   const rulesResult = await loadBankRules();
   
   try {
@@ -1340,8 +1407,15 @@ function monthIndexFromMonth(month) {
   return m;
 }
 
-function getAvailableYears() {
+function getTransactionYears() {
   return Array.from(new Set(state.rows.map((r) => yearFromMonth(r.month)).filter(Boolean))).sort();
+}
+
+function getAvailableYears() {
+  return Array.from(new Set([
+    ...getTransactionYears(),
+    ...CONFIGURED_BUDGET_YEARS,
+  ])).sort();
 }
 
 function rowsForYear(year) {
@@ -1355,6 +1429,86 @@ function latestMonthForYear(year) {
   const rows = rowsForYear(year);
   if (!rows.length) return "";
   return String(rows[rows.length - 1].month || "");
+}
+
+function yearForCurrentRows() {
+  if (state.selectedMonth && state.rows.some((row) => String(row.month) === state.selectedMonth)) {
+    return yearFromMonth(state.selectedMonth);
+  }
+  const years = getTransactionYears();
+  return state.selectedYear && years.includes(state.selectedYear)
+    ? state.selectedYear
+    : (years[years.length - 1] || "");
+}
+
+async function handleTrackingYearChange(year) {
+  const targetMonth = latestMonthForYear(year);
+  if (targetMonth) {
+    const monthSel = document.getElementById("month-select");
+    if (monthSel) monthSel.value = targetMonth;
+    return handleMonthSelection(targetMonth);
+  }
+
+  state.selectedYear = String(year || "");
+  state.selectedMonth = "";
+  const monthSel = document.getElementById("month-select");
+  if (monthSel) monthSel.value = "";
+  const loadPromise = loadBudgetConfig(state.selectedYear);
+  renderNoActualDataForYear(state.selectedYear);
+  await loadPromise;
+  if (state.selectedYear !== String(year || "")) return false;
+  renderNoActualDataForYear(state.selectedYear);
+  return hasBudgetConfig(state.selectedYear);
+}
+
+function renderNoActualDataForYear(year) {
+  const noData = "No actual data";
+  ["kpi-income", "kpi-expense", "kpi-net", "kpi-card", "kpi-bank"].forEach((id) => {
+    document.getElementById(id).textContent = noData;
+  });
+  const budgetValue = hasBudgetConfig(year)
+    ? money.format(state.budgetConfigValidation.sumAllBudgets)
+    : (state.budgetConfigStatus === "loading" && state.budgetConfigYear === year ? "Loading..." : "Unavailable");
+  document.getElementById("kpi-base").textContent = budgetValue;
+  const netEl = document.getElementById("kpi-net");
+  netEl.classList.remove("kpi-net-positive", "kpi-net-negative");
+
+  const modeDiffNote = document.getElementById("mode-diff-note");
+  if (modeDiffNote) {
+    modeDiffNote.classList.remove("mode-diff-positive", "mode-diff-negative");
+    modeDiffNote.textContent = `No actual data is available for ${year}.`;
+  }
+  const flaggedTransactions = document.getElementById("flagged-transactions");
+  if (flaggedTransactions) flaggedTransactions.textContent = `No actual data is available for ${year}.`;
+  const categoryChart = document.getElementById("category-chart");
+  if (categoryChart) categoryChart.textContent = `No actual data is available for ${year}.`;
+
+  renderBudgetConfigStatus(year);
+  renderYtdCategoryAnalysis(year);
+  renderDashboardTrendlines();
+  renderSpikeNarrative();
+}
+
+async function handleMonthSelection(month) {
+  const selectedMonth = String(month || "");
+  const year = yearFromMonth(selectedMonth);
+  state.selectedMonth = selectedMonth;
+  state.selectedYear = year;
+
+  const yearSel = document.getElementById("year-select");
+  if (yearSel) yearSel.value = year;
+
+  if (hasBudgetConfig(year)) {
+    renderKpis(selectedMonth);
+    return true;
+  }
+
+  const loadPromise = loadBudgetConfig(year);
+  renderKpis(selectedMonth);
+  const loaded = await loadPromise;
+  if (state.selectedYear !== year || state.selectedMonth !== selectedMonth) return false;
+  renderKpis(selectedMonth);
+  return loaded;
 }
 
 function renderYearSelector() {
@@ -1381,18 +1535,7 @@ function renderYearSelector() {
   }
   sel.value = state.selectedYear;
 
-  sel.onchange = () => {
-    state.selectedYear = sel.value;
-    const targetMonth = latestMonthForYear(state.selectedYear);
-    if (targetMonth) {
-      const monthSel = document.getElementById("month-select");
-      if (monthSel) monthSel.value = targetMonth;
-      renderKpis(targetMonth);
-      return;
-    }
-    renderDashboardTrendlines();
-    renderSpikeNarrative();
-  };
+  sel.onchange = () => handleTrackingYearChange(sel.value);
 }
 
 function renderMonthSelector() {
@@ -1408,9 +1551,7 @@ function renderMonthSelector() {
     sel.appendChild(opt);
   });
 
-  sel.onchange = () => {
-    renderKpis(sel.value);
-  };
+  sel.onchange = () => handleMonthSelection(sel.value);
 
   if (state.rows.length) {
     let targetMonth = state.selectedMonth && state.rows.some((r) => String(r.month) === state.selectedMonth)
@@ -1438,8 +1579,6 @@ function renderKpis(month) {
   const cardFallback = toNum(state.bankCardInfoByMonth[month]);
   const card = cardFromRow > 0 ? cardFromRow : cardFallback;
   const bank = toNum(row.bankExpensesObserved);
-  // Phase 5: Get Monthly Budget from Budget.csv sum instead of manual baseline
-  const baseline = toNum(state.budgetConfigValidation?.sumAllBudgets || 0);
   state.selectedMonth = month;
   const inferredYear = yearFromMonth(month);
   if (inferredYear) {
@@ -1449,13 +1588,18 @@ function renderKpis(month) {
       yearSel.value = inferredYear;
     }
   }
+  const budgetAvailable = hasBudgetConfig(inferredYear);
+  const baseline = budgetAvailable ? toNum(state.budgetConfigValidation?.sumAllBudgets || 0) : null;
 
   document.getElementById("kpi-income").textContent = money.format(income);
   document.getElementById("kpi-expense").textContent = money.format(budgetKnown);
   document.getElementById("kpi-net").textContent = money.format(net);
   document.getElementById("kpi-card").textContent = money.format(card);
   document.getElementById("kpi-bank").textContent = money.format(bank);
-  document.getElementById("kpi-base").textContent = money.format(baseline);
+  document.getElementById("kpi-base").textContent = budgetAvailable
+    ? money.format(baseline)
+    : (state.budgetConfigStatus === "loading" && state.budgetConfigYear === inferredYear ? "Loading..." : "Unavailable");
+  renderBudgetConfigStatus(inferredYear);
 
   const netEl = document.getElementById("kpi-net");
   netEl.classList.remove("kpi-net-positive", "kpi-net-negative");
@@ -1518,9 +1662,11 @@ function computeYtdCategoryAnalysis(year) {
     return m <= latestMonthNum;
   });
 
-  // Normalize and collect all categories from Budget.csv and actuals
+  const budgetAvailable = hasBudgetConfig(year);
+
+  // Normalize and collect all categories from the selected year's budget and actuals
   // Use normalizeChartCategoryKey to ensure "Solar Loan" doesn't duplicate
-  const normalizedBudget = mergeForChart(state.budgetByCategory || {});
+  const normalizedBudget = budgetAvailable ? mergeForChart(state.budgetByCategory || {}) : {};
   const normalizedBudgetKeys = Object.keys(normalizedBudget);
 
   const allNormalizedActualCategories = new Set();
@@ -1538,7 +1684,7 @@ function computeYtdCategoryAnalysis(year) {
   Array.from(allCategories).forEach((category) => {
     // YTD Budget = monthly budget × calendar month number of latest month
     const monthlyBudget = toNum(normalizedBudget[category] || 0);
-    const ytdBudget = monthlyBudget * ytdMultiplier;
+    const ytdBudget = budgetAvailable ? monthlyBudget * ytdMultiplier : null;
 
     // YTD Actual = sum of actuals for all months in YTD period (normalized)
     let ytdActual = 0;
@@ -1548,14 +1694,14 @@ function computeYtdCategoryAnalysis(year) {
       ytdActual += toNum(normalizedMonthActuals[category] || 0);
     });
 
-    const variance = ytdActual - ytdBudget;
+    const variance = budgetAvailable ? ytdActual - ytdBudget : null;
 
     ytdData.push({
       category,
       displayName: categoryDisplayName(category),
-      ytdBudget: Number(ytdBudget.toFixed(2)),
+      ytdBudget: budgetAvailable ? Number(ytdBudget.toFixed(2)) : null,
       ytdActual: Number(ytdActual.toFixed(2)),
-      variance: Number(variance.toFixed(2)),
+      variance: budgetAvailable ? Number(variance.toFixed(2)) : null,
     });
   });
 
@@ -1564,6 +1710,7 @@ function computeYtdCategoryAnalysis(year) {
 
   return {
     year,
+    budgetAvailable,
     latestMonth,
     ytdMultiplier,
     ytdMonths: ytdMonths.map((r) => r.month),
@@ -1572,28 +1719,48 @@ function computeYtdCategoryAnalysis(year) {
 }
 
 function renderYtdCategoryAnalysis(year) {
-  const ytdAnalysis = computeYtdCategoryAnalysis(year);
-
   const tableBody = document.getElementById("ytd-category-tbody");
-
   if (!tableBody) return;
 
+  const budgetHeading = document.getElementById("ytd-category-budget-heading");
+  if (budgetHeading) budgetHeading.textContent = "YTD Budget";
+
+  if (!rowsForYear(year).length && hasBudgetConfig(year)) {
+    if (budgetHeading) budgetHeading.textContent = "Annual Budget";
+    const annualBudgets = mergeForChart(state.budgetByCategory || {});
+    tableBody.innerHTML = Object.entries(annualBudgets).map(([category, monthlyBudget]) => `
+      <tr class="variance-neutral">
+        <td>${categoryDisplayName(category)}</td>
+        <td class="numeric">${money.format(toNum(monthlyBudget) * 12)}</td>
+        <td class="numeric">Unavailable</td>
+        <td class="numeric">Unavailable</td>
+      </tr>
+    `).join("");
+    return;
+  }
+
+  const ytdAnalysis = computeYtdCategoryAnalysis(year);
   if (!ytdAnalysis || !ytdAnalysis.categories.length) {
-    tableBody.innerHTML = '<tr><td colspan="4" class="cat-empty">No categories to display.</td></tr>';
+    tableBody.innerHTML = `<tr><td colspan="4" class="cat-empty">No actual data is available for ${year}.</td></tr>`;
     return;
   }
 
   const cats = ytdAnalysis.categories;
+  const budgetStatus = state.budgetConfigStatus === "loading" && state.budgetConfigYear === year
+    ? "Loading..."
+    : "Unavailable";
 
   // Render table with YTD Budget, YTD Actual, and Variance
   const tableHtml = cats.map((c) => {
-    const varianceClass = c.variance > 0 ? "variance-over" : (c.variance < 0 ? "variance-under" : "variance-neutral");
+    const varianceClass = !ytdAnalysis.budgetAvailable
+      ? "variance-neutral"
+      : (c.variance > 0 ? "variance-over" : (c.variance < 0 ? "variance-under" : "variance-neutral"));
     return `
       <tr class="${varianceClass}">
         <td>${c.displayName}</td>
-        <td class="numeric">${money.format(c.ytdBudget)}</td>
+        <td class="numeric">${ytdAnalysis.budgetAvailable ? money.format(c.ytdBudget) : budgetStatus}</td>
         <td class="numeric">${money.format(c.ytdActual)}</td>
-        <td class="numeric">${money.format(c.variance)}</td>
+        <td class="numeric">${ytdAnalysis.budgetAvailable ? money.format(c.variance) : budgetStatus}</td>
       </tr>
     `;
   }).join("");
@@ -1686,7 +1853,9 @@ function computeAnnualTracking(year) {
     .filter((r) => r && typeof r === "object" && yearFromMonth(r.month) === year)
     .slice()
     .sort((a, b) => String(a.month || "").localeCompare(String(b.month || "")));
-  if (!yearRows.length) return null;
+  const budgetAvailable = hasBudgetConfig(year);
+  const hasActualData = yearRows.length > 0;
+  if (!hasActualData && !budgetAvailable) return null;
 
   const seenMonths = new Set();
   for (const row of yearRows) {
@@ -1709,9 +1878,8 @@ function computeAnnualTracking(year) {
     seenMonths.add(month);
   }
 
-  // Phase 5: Get monthly budget from Budget.csv sum instead of row.baselineExpenses
-  const monthlyBudget = toNum(state.budgetConfigValidation?.sumAllBudgets || 0);
-  const annualBudget = monthlyBudget * 12;
+  const monthlyBudget = budgetAvailable ? toNum(state.budgetConfigValidation?.sumAllBudgets || 0) : null;
+  const annualBudget = budgetAvailable ? monthlyBudget * 12 : null;
 
   const actualByMonth = {};
   const incomeByMonth = {};
@@ -1746,20 +1914,28 @@ function computeAnnualTracking(year) {
     }
   }
 
-  const budgetYtd = monthlyBudget * latestMonth;
-  const varianceYtd = actualYtd - budgetYtd;
-  const remainingBudget = annualBudget - actualYtd;
+  const budgetYtd = budgetAvailable && hasActualData ? monthlyBudget * latestMonth : null;
+  const varianceYtd = budgetAvailable && hasActualData ? actualYtd - budgetYtd : null;
+  const remainingBudget = budgetAvailable && hasActualData ? annualBudget - actualYtd : null;
   const remainingMonths = Math.max(0, 12 - latestMonth);
-  const targetMonthlyForRemaining = remainingMonths > 0 ? remainingBudget / remainingMonths : 0;
-  const neededReductionPerMonth = Math.max(0, monthlyBudget - Math.max(0, targetMonthlyForRemaining));
+  const targetMonthlyForRemaining = budgetAvailable && hasActualData
+    ? (remainingMonths > 0 ? remainingBudget / remainingMonths : 0)
+    : null;
+  const neededReductionPerMonth = budgetAvailable && hasActualData
+    ? Math.max(0, monthlyBudget - Math.max(0, targetMonthlyForRemaining))
+    : null;
 
   const cumulativeBudget = [];
   const cumulativeActual = [];
   let runBudget = 0;
   let runActual = 0;
   for (let m = 1; m <= 12; m += 1) {
-    runBudget += monthlyBudget;
-    cumulativeBudget.push(runBudget);
+    if (budgetAvailable) {
+      runBudget += monthlyBudget;
+      cumulativeBudget.push(runBudget);
+    } else {
+      cumulativeBudget.push(null);
+    }
     if (m <= latestMonth) {
       runActual += toNum(actualByMonth[m]);
       cumulativeActual.push(runActual);
@@ -1771,11 +1947,13 @@ function computeAnnualTracking(year) {
   return {
     year,
     yearRows,
+    budgetAvailable,
+    hasActualData,
     monthlyBudget,
     annualBudget,
     latestMonth,
-    incomeYtd,
-    actualYtd,
+    incomeYtd: hasActualData ? incomeYtd : null,
+    actualYtd: hasActualData ? actualYtd : null,
     budgetYtd,
     varianceYtd,
     remainingBudget,
@@ -1802,12 +1980,22 @@ function renderAnnualSummary(annual) {
   const annualReductionEl = document.getElementById("annual-reduction");
   if (!annualBudgetEl || !annualIncomeEl || !annualActualEl || !annualRemainingEl || !annualReductionEl) return;
 
-  annualBudgetEl.textContent = money.format(annual.annualBudget);
+  const budgetValue = (value) => annual.budgetAvailable ? money.format(value) : "Unavailable";
+  annualBudgetEl.textContent = budgetValue(annual.annualBudget);
+  if (!annual.hasActualData) {
+    annualIncomeEl.textContent = "No actual data";
+    annualActualEl.textContent = "No actual data";
+    annualRemainingEl.textContent = "Unavailable";
+    annualReductionEl.textContent = "Unavailable";
+    return;
+  }
   annualIncomeEl.textContent = money.format(annual.incomeYtd);
   annualActualEl.textContent = money.format(annual.actualYtd);
-  annualRemainingEl.textContent = money.format(annual.remainingBudget);
+  annualRemainingEl.textContent = budgetValue(annual.remainingBudget);
 
-  if (annual.remainingMonths <= 0) {
+  if (!annual.budgetAvailable) {
+    annualReductionEl.textContent = "Unavailable";
+  } else if (annual.remainingMonths <= 0) {
     annualReductionEl.textContent = "N/A (Dec data)";
   } else if (annual.remainingBudget <= 0) {
     annualReductionEl.textContent = "Already over annual";
@@ -1822,11 +2010,28 @@ function renderDashboardTrendlines() {
 
   const annual = computeAnnualTracking(state.selectedYear);
   if (!annual) {
-    resetAnnualSummary();
-    container.innerHTML = '<div class="line-empty">No annual data is available for the selected year. If you imported before this update, re-import your bank and credit-card statements.</div>';
+    const budgetLegend = document.getElementById("budget-legend-item");
+    if (budgetLegend) budgetLegend.hidden = true;
+    const annualBudget = document.getElementById("annual-budget");
+    if (annualBudget) {
+      annualBudget.textContent = hasBudgetConfig(state.selectedYear)
+        ? money.format(state.budgetConfigValidation.sumAllBudgets * 12)
+        : (state.budgetConfigStatus === "loading" && state.budgetConfigYear === state.selectedYear
+          ? "Loading..."
+          : "Unavailable");
+    }
+    ["annual-income-ytd", "annual-actual-ytd", "annual-remaining", "annual-reduction"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "No actual data";
+    });
+    container.innerHTML = `<div class="line-empty">No actual data is available for ${state.selectedYear}.</div>`;
     return;
   }
   renderAnnualSummary(annual);
+  const budgetLegend = document.getElementById("budget-legend-item");
+  if (budgetLegend) budgetLegend.hidden = !annual.budgetAvailable;
+  const actualLegend = document.getElementById("actual-legend-item");
+  if (actualLegend) actualLegend.hidden = !annual.hasActualData;
 
   const width = 980;
   const height = 280;
@@ -1835,11 +2040,11 @@ function renderDashboardTrendlines() {
   const innerH = height - pad.top - pad.bottom;
 
   const months = MONTH_NAMES_SHORT;
-  const budgetSeries = annual.cumulativeBudget;
+  const budgetSeries = annual.budgetAvailable ? annual.cumulativeBudget : [];
   const expenseSeries = annual.cumulativeActual;
   const maxY = Math.max(
     1,
-    ...budgetSeries,
+    ...budgetSeries.filter((value) => value !== null),
     ...expenseSeries.filter((v) => v !== null).map((v) => toNum(v))
   );
 
@@ -1849,7 +2054,9 @@ function renderDashboardTrendlines() {
   };
   const yFor = (value) => pad.top + innerH - (value / maxY) * innerH;
 
-  const budgetPts = budgetSeries.map((v, i) => ({ x: xFor(i), y: yFor(v), value: v, label: `${months[i]} ${annual.year}` }));
+  const budgetPts = annual.budgetAvailable
+    ? budgetSeries.map((v, i) => ({ x: xFor(i), y: yFor(v), value: v, label: `${months[i]} ${annual.year}` }))
+    : [];
   const expensePts = expenseSeries
     .map((v, i) => (v === null ? null : ({ x: xFor(i), y: yFor(v), value: v, label: `${months[i]} ${annual.year}` })))
     .filter(Boolean);
@@ -1873,14 +2080,29 @@ function renderDashboardTrendlines() {
 
   const budgetDots = budgetPts.map((p) => `<circle class="line-dot-budget" cx="${p.x}" cy="${p.y}" r="2.4"><title>${p.label} Budget-to-date ${money.format(p.value)}</title></circle>`).join("");
   const expenseDots = expensePts.map((p) => `<circle class="line-dot-expense" cx="${p.x}" cy="${p.y}" r="2.4"><title>${p.label} Actual-to-date ${money.format(p.value)}</title></circle>`).join("");
+  const budgetPath = annual.budgetAvailable
+    ? `<polyline class="line-path-budget" points="${pointsToPolyline(budgetPts)}" />`
+    : "";
+  const expensePath = annual.hasActualData
+    ? `<polyline class="line-path-expense" points="${pointsToPolyline(expensePts)}" />`
+    : "";
+  const budgetNotice = annual.budgetAvailable
+    ? ""
+    : `<div class="line-empty">${budgetConfigMessage(annual.year)} Actual spending is shown without a budget line.</div>`;
+  const chartLabel = annual.budgetAvailable
+    ? (annual.hasActualData
+      ? `${annual.year} cumulative budget versus cumulative actual expenses`
+      : `${annual.year} cumulative budget; no actual spending data available`)
+    : `${annual.year} cumulative actual spending; budget unavailable`;
 
   container.innerHTML = `
-    <svg class="line-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="${annual.year} cumulative budget versus cumulative actual expenses">
+    ${budgetNotice}
+    <svg class="line-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="${chartLabel}">
       ${yTickEls.join("")}
       <line class="line-axis" x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${pad.top + innerH}" />
       <line class="line-axis" x1="${pad.left}" y1="${pad.top + innerH}" x2="${pad.left + innerW}" y2="${pad.top + innerH}" />
-      <polyline class="line-path-budget" points="${pointsToPolyline(budgetPts)}" />
-      <polyline class="line-path-expense" points="${pointsToPolyline(expensePts)}" />
+      ${budgetPath}
+      ${expensePath}
       ${budgetDots}
       ${expenseDots}
       ${xTickEls}
@@ -1904,13 +2126,22 @@ function renderSpikeNarrative() {
 
   const annual = computeAnnualTracking(state.selectedYear);
   if (!annual) {
-    container.innerHTML = '<div class="spike-callout">No annual data is available for the selected year. If you imported before this update, re-import your bank and credit-card statements to see annual guidance.</div>';
+    container.innerHTML = `<div class="spike-callout">No actual data is available for ${state.selectedYear}; annual guidance will appear after transactions are imported.</div>`;
+    return;
+  }
+  if (!annual.hasActualData) {
+    container.innerHTML = `<div class="spike-callout">Annual budget is ${money.format(annual.annualBudget)}. Annual guidance and Budget Remaining are unavailable until actual transactions are imported.</div>`;
     return;
   }
 
   const monthLabel = annual.latestMonth > 0
     ? `${MONTH_NAMES_SHORT[annual.latestMonth - 1]} ${annual.year}`
     : annual.year;
+  if (!annual.budgetAvailable) {
+    container.innerHTML = `<div class="spike-callout">${budgetConfigMessage(annual.year)} Annual guidance is unavailable. Actual spending through ${monthLabel} is ${money.format(annual.actualYtd)}.</div>`;
+    return;
+  }
+
   const varianceDirection = annual.varianceYtd >= 0 ? "over" : "under";
   const varianceAbs = money.format(Math.abs(annual.varianceYtd));
 
@@ -1983,11 +2214,14 @@ async function loadDefaultCsv(options = {}) {
       : "cashflow";
     if (calcModeEl) calcModeEl.value = preferredMode;
 
-    const applied = applySavedModeRows(preferredMode);
+    const applied = applySavedModeRows(preferredMode, false);
     if (!applied) {
       state.rows = normalizeRowsForMode(state.rows, preferredMode);
-      renderAll();
     }
+
+    state.selectedYear = yearForCurrentRows();
+    if (state.selectedYear) await loadBudgetConfig(state.selectedYear);
+    renderAll();
 
     const when = formatImportedAt(state.meta.importedAt);
     setStatus(when
@@ -2042,10 +2276,13 @@ async function runRawImports() {
     if (missing.length > 0) {
       if (hasSavedPipelineImport() && tryRestoreComputedState() && state.meta.source === "pipeline-import") {
         const calcMode = document.getElementById("calc-mode-input").value || "cashflow";
-        const applied = applySavedModeRows(calcMode);
+        const applied = applySavedModeRows(calcMode, false);
         if (!applied) {
-          renderAll();
+          state.rows = normalizeRowsForMode(state.rows, calcMode);
         }
+        state.selectedYear = yearForCurrentRows();
+        if (state.selectedYear) await loadBudgetConfig(state.selectedYear);
+        renderAll();
         updatePipelineKnownExpensesDefinition(calcMode);
         applyRoute("dashboard");
         window.location.hash = "dashboard";
@@ -2077,6 +2314,8 @@ async function runRawImports() {
     const importedAt = new Date().toISOString();
     state.rows = built;
     state.budgetRows = builtBudget;
+    state.selectedYear = yearForCurrentRows();
+    if (state.selectedYear) await loadBudgetConfig(state.selectedYear);
     // categoryActualByMonth is already set by buildSnapshotFromRawUploads - don't overwrite it
     persistModeRows(builtCashflow, builtBudget, importedAt);
     persistComputedState({ source: "pipeline-import", importedAt, calcMode });
@@ -2261,12 +2500,6 @@ function bindUi() {
         await loadBudgetCategories();
       }
 
-      // Load Budget.csv configuration (needed by renderKpis/computeAnnualTracking)
-      if (!state.budgetConfigValidation || !state.budgetConfigValidation.sumAllBudgets) {
-        console.log("[INIT] Loading Budget.csv configuration...");
-        await loadBudgetConfig();
-      }
-
       // Load Bank rules.csv (needed by transaction categorization)
       if (!state.bankRulesRows || state.bankRulesRows.length === 0) {
         console.log("[INIT] Loading Bank rules...");
@@ -2282,11 +2515,13 @@ function bindUi() {
         const calcModeEl = document.getElementById("calc-mode-input");
         if (calcModeEl) calcModeEl.value = calcMode;
 
-        const applied = applySavedModeRows(calcMode);
+        const applied = applySavedModeRows(calcMode, false);
         if (!applied) {
           state.rows = normalizeRowsForMode(state.rows, calcMode);
-          renderAll();
         }
+        state.selectedYear = yearForCurrentRows();
+        if (state.selectedYear) await loadBudgetConfig(state.selectedYear);
+        renderAll();
 
         const when = formatImportedAt(state.meta.importedAt);
         setStatus(when

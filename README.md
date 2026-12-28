@@ -164,11 +164,12 @@ Do not assume this step has already been performed.
 
 ## Data Files
 
-**Budget Configuration:** `data/config/Budget.csv`
-- Source of truth for budget categories and monthly budget amounts
-- Columns: Category, Subcategory, Monthly Budget
-- 23 categories with monthly budget totals ($10,280.58 current verified total)
-- Loaded on app startup for Monthly Budget KPI and annual budget calculation
+**Budget Configuration:** `data/config/Budget_<year>.csv`
+- The selected tracking year loads its matching budget file (for example, `Budget_2026.csv` or `Budget_2027.csv`).
+- Columns: Category, Subcategory, Monthly Budget, Notes
+- Loaded before budget-dependent dashboard calculations and refreshed when the selected year changes
+- A missing or invalid yearly file is reported as unavailable; the legacy `Budget.csv` is not used as a fallback.
+- `data/config/Budget.csv` remains in the repository as a legacy configuration file.
 - Monthly Budget x 12 = Annual Budget
 
 **Bank Categorization Rules:** `data/config/Bank rules.csv`

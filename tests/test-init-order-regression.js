@@ -2,14 +2,8 @@
 /**
  * test-init-order-regression.js
  * 
- * Validates the critical invariant that caused persistence regression in Sept 30:
- * - Budget.csv config must load
- * - Bank rules.csv config must load
- * - THEN persisted pipeline state is restored
- * - THEN rendering occurs (only if restored state is valid)
- * 
- * This test catches the regression where restoration was attempted BEFORE configs loaded,
- * causing renderKpis() to fail silently due to missing state.budgetByCategory.
+ * Validates that bank rules load before restoration and the restored year's budget
+ * loads before any dashboard rendering.
  */
 
 const assert = require('assert');
@@ -32,6 +26,7 @@ const appState = {
   categoryActualByMonth: {},
   meta: { source: '', importedAt: '', calcMode: 'cashflow' },
   budgetByCategory: {},
+  budgetConfigYear: '',
   bankRulesRows: [],
   budgetConfigValidation: {}
 };
@@ -43,9 +38,10 @@ const executionTrace = [];
 // MOCK INITIALIZATION FUNCTIONS (mirrors app/script.js bindUi async block)
 // ============================================================================
 
-async function mockLoadBudgetConfig() {
-  executionTrace.push('loadBudgetConfig');
+async function mockLoadBudgetConfig(year) {
+  executionTrace.push('loadBudgetConfig(' + year + ')');
   // Simulate successful load
+  appState.budgetConfigYear = year;
   appState.budgetByCategory = {
     'Mortgage': 2200,
     'Groceries': 1200,
@@ -99,10 +95,9 @@ function mockApplySavedModeRows(calcMode) {
 function mockRenderAll() {
   executionTrace.push('renderAll');
   
-  // CRITICAL: renderKpis requires state.budgetByCategory to be populated
-  // This is what FAILED in the regression - budgetByCategory was empty
-  if (!appState.budgetByCategory || Object.keys(appState.budgetByCategory).length === 0) {
-    throw new Error('REGRESSION: renderAll called but budgetByCategory is empty. Config was not loaded before restoration!');
+  const selectedYear = appState.rows[0] && String(appState.rows[0].month).slice(0, 4);
+  if (!selectedYear || appState.budgetConfigYear !== selectedYear) {
+    throw new Error('REGRESSION: renderAll called before the selected year budget was loaded.');
   }
   
   // This is what FAILED in the regression - bankRulesRows was empty
@@ -122,19 +117,15 @@ async function initializeAppWithCorrectOrder() {
   appState.bankRulesRows = [];
   
   try {
-    // CORRECT ORDER (as in commit 9ddbb73):
-    // 1. Load configs first
-    await mockLoadBudgetConfig();
+    // Bank rules are needed before imports; the tracking year is known after restore.
     await mockLoadBankRules();
-    
-    // 2. Then restore from localStorage
     const restored = mockTryRestoreComputedState();
     
     if (restored && appState.meta.source === 'pipeline-import') {
       const calcMode = appState.meta.calcMode || 'cashflow';
       mockApplySavedModeRows(calcMode);
-      
-      // 3. Finally render (now configs are loaded, restoration succeeded)
+      const selectedYear = String(appState.rows[0].month).slice(0, 4);
+      await mockLoadBudgetConfig(selectedYear);
       mockRenderAll();
       
       executionTrace.push('✓ initialization succeeded');
@@ -156,15 +147,12 @@ async function initializeAppWithBrokenOrder() {
   appState.bankRulesRows = [];
   
   try {
-    // BROKEN ORDER (before commit 9ddbb73):
-    // 1. Restore from localStorage WITHOUT loading configs first
     const restored = mockTryRestoreComputedState();
     
     if (restored && appState.meta.source === 'pipeline-import') {
       const calcMode = appState.meta.calcMode || 'cashflow';
       mockApplySavedModeRows(calcMode);
       
-      // 2. Try to render (but configs were never loaded!)
       mockRenderAll();
       
       executionTrace.push('✓ initialization succeeded');
@@ -194,6 +182,7 @@ function resetState() {
   appState.categoryActualByMonth = {};
   appState.meta = { source: '', importedAt: '', calcMode: 'cashflow' };
   appState.budgetByCategory = {};
+  appState.budgetConfigYear = '';
   appState.bankRulesRows = [];
   appState.budgetConfigValidation = {};
   executionTrace.length = 0;
@@ -205,7 +194,7 @@ if (require.main === module) {
 
   const tests = [
     {
-      name: 'should load configs BEFORE restoring persisted pipeline state',
+      name: 'should load the restored tracking year budget BEFORE rendering',
       fn: async () => {
         resetState();
         localStorage.setItem('budgetApp.rows.v1', JSON.stringify([
@@ -220,13 +209,14 @@ if (require.main === module) {
         const result = await initializeAppWithCorrectOrder();
         assert.strictEqual(result.success, true, 'initialization should succeed');
         
-        const configIndex = executionTrace.indexOf('loadBudgetConfig');
+        const configIndex = executionTrace.indexOf('loadBudgetConfig(2026)');
         const rulesIndex = executionTrace.indexOf('loadBankRules');
         const restoreIndex = executionTrace.findIndex(s => s.startsWith('tryRestoreComputedState'));
         const renderIndex = executionTrace.indexOf('renderAll');
         
-        assert.ok(configIndex < restoreIndex, 'Budget config should load BEFORE restoration');
         assert.ok(rulesIndex < restoreIndex, 'Bank rules should load BEFORE restoration');
+        assert.ok(restoreIndex < configIndex, 'Restoration should determine the selected budget year');
+        assert.ok(configIndex < renderIndex, 'Selected year budget should load BEFORE rendering');
         assert.ok(restoreIndex < renderIndex, 'Restoration should happen BEFORE rendering');
       }
     },
@@ -244,7 +234,7 @@ if (require.main === module) {
         }));
         
         const result = await initializeAppWithBrokenOrder();
-        assert.strictEqual(result.success, false, 'initialization should fail when configs not loaded');
+        assert.strictEqual(result.success, false, 'initialization should fail when the selected year budget is not loaded');
         assert.ok(result.error.includes('REGRESSION'), 'error should indicate regression');
       }
     },
@@ -253,7 +243,8 @@ if (require.main === module) {
       fn: async () => {
         resetState();
         const result = await initializeAppWithCorrectOrder();
-        assert.ok(executionTrace.includes('loadBudgetConfig'), 'configs should load');
+        assert.strictEqual(executionTrace.some(s => s.startsWith('loadBudgetConfig')), false,
+          'no budget should load without a selected tracking year');
         const hasRestoreAttempt = executionTrace.some(s => s.startsWith('tryRestoreComputedState'));
         assert.ok(hasRestoreAttempt, 'should attempt restoration');
         const hasNoRowsMessage = executionTrace.some(s => s.includes('no rows found'));
@@ -275,7 +266,7 @@ if (require.main === module) {
         }));
         
         const result = await initializeAppWithCorrectOrder();
-        assert.ok(executionTrace.includes('loadBudgetConfig'));
+        assert.strictEqual(executionTrace.some(s => s.startsWith('loadBudgetConfig')), false);
         assert.strictEqual(executionTrace.includes('applySavedModeRows'), false);
         assert.strictEqual(executionTrace.includes('renderAll'), false);
       }
@@ -292,7 +283,7 @@ if (require.main === module) {
         }));
         
         const result = await initializeAppWithCorrectOrder();
-        assert.ok(executionTrace.includes('loadBudgetConfig'));
+        assert.strictEqual(executionTrace.some(s => s.startsWith('loadBudgetConfig')), false);
         const restoreLine = executionTrace.find(s => s.includes('exception'));
         assert.ok(restoreLine, 'exception should be caught');
         assert.strictEqual(executionTrace.includes('renderAll'), false);
@@ -307,7 +298,7 @@ if (require.main === module) {
         ]));
         
         const result = await initializeAppWithCorrectOrder();
-        assert.ok(executionTrace.includes('loadBudgetConfig'));
+        assert.strictEqual(executionTrace.some(s => s.startsWith('loadBudgetConfig')), false);
         assert.strictEqual(executionTrace.includes('applySavedModeRows'), false);
       }
     },

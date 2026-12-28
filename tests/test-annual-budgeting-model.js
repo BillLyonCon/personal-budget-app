@@ -42,10 +42,13 @@ function createAppContext(storageValues = new Map(), storageOptions = {}) {
 }
 
 function setRows(context, cashflowRows, budgetRows) {
+  const year = String((cashflowRows[0] && cashflowRows[0].month) || "2026").slice(0, 4);
   vm.runInContext(`
     state.rows = ${JSON.stringify(cashflowRows)};
     state.budgetRows = ${JSON.stringify(budgetRows)};
     state.meta.calcMode = "cashflow";
+    state.budgetConfigYear = ${JSON.stringify(year)};
+    state.budgetConfigStatus = "loaded";
     state.budgetConfigValidation = { sumAllBudgets: 10280.58 };
   `, context);
 }
@@ -130,6 +133,8 @@ function runUncategorizedReportingTest() {
     state.budgetRows = ${JSON.stringify(budgetRows)};
     state.budgetByCategory = { Home: 100, Groceries: 100, Shopping: 100 };
     state.budgetConfigValidation = { sumAllBudgets: 300 };
+    state.budgetConfigYear = "2026";
+    state.budgetConfigStatus = "loaded";
   `, context);
 
   const monthlyRow = budgetRows[0];
@@ -222,8 +227,15 @@ function runMissingBudgetRowsTest() {
     knownExpensesTotal: 71136.78,
   }], []);
 
-  assert.strictEqual(vm.runInContext("computeAnnualTracking('2026')", context), null,
+  const annual = vm.runInContext("computeAnnualTracking('2026')", context);
+  assert.strictEqual(annual.hasActualData, false,
     "Cashflow rows must not be used as a fallback annual basis");
+  assert.strictEqual(annual.actualYtd, null,
+    "annual actuals remain unavailable without Budget rows");
+  assert.strictEqual(annual.annualBudget, 10280.58 * 12,
+    "the selected year's budget remains available without Budget rows");
+  assert.ok(annual.cumulativeActual.every((value) => value === null),
+    "Cashflow rows must not produce an actual chart series");
 }
 
 function runMalformedBudgetRowsTest() {
@@ -253,6 +265,12 @@ async function runStorageWriteFailureTest() {
     state.budgetCategories = { loaded: true };
     state.bankRulesRows = [{ loaded: true }];
     loadCheckOverrides = async () => {};
+    loadBudgetConfig = async (year) => {
+      state.budgetConfigYear = year;
+      state.budgetConfigStatus = "loaded";
+      state.budgetConfigValidation = { sumAllBudgets: 10280.58 };
+      return true;
+    };
     parseInputFile = async () => [];
     buildSnapshotFromRawUploads = (bank, card1, card2, mode) =>
       mode === "budget" ? ${JSON.stringify(budgetRows)} : ${JSON.stringify(cashflowRows)};
@@ -262,6 +280,8 @@ async function runStorageWriteFailureTest() {
   `, context);
 
   await vm.runInContext("runRawImports()", context);
+  assert.strictEqual(vm.runInContext("state.budgetConfigYear", context), "2026",
+    "fresh import should load the imported tracking year's budget");
   const annual = vm.runInContext("computeAnnualTracking('2026')", context);
   closeTo(annual.actualYtd, 89519.80, "in-memory Budget rows after storage write failure");
 }
