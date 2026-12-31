@@ -1,4 +1,4 @@
-Match Text,Category,Subcategory
+﻿Match Text,Category,Subcategory
 JPMORGAN CHASE,Mortgage,Mortgage
 CLIMATE FIRST,Solar Loan,Climate First solar loan
 GAINESVILLE REGIONAL UTILITIES,Bills & Utilities,Water & Electric
@@ -25,3 +25,4 @@ IRS,Taxes,Federal taxes
 US TREAS TAX PYMT,Taxes,Federal taxes
 ALACHUA COUNTY,Taxes,County taxes
 MIKE SWAL,Home,Trailer service
+SUJIN SMILES ,Health & Wellness,Dental
