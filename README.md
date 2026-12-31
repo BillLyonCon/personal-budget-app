@@ -16,7 +16,7 @@ Track monthly financial health in one place:
 
 Included:
 - Expense import from bank and credit card CSV files
-- Auto-categorization using Bank rules (26 rules in data/config/Bank rules.csv)
+- Auto-categorization using Bank rules (27 rules in data/config/Bank rules.csv)
 - Category mapping and monthly rollups
 - Monthly variance dashboard (income, expense, net)
 - Savings goal tracking (rainy day and retirement)
@@ -174,7 +174,7 @@ Do not assume this step has already been performed.
 - The Dashboard compares the 2026 and 2027 annual category budgets independently of the selected tracking year and imported transactions.
 
 **Bank Categorization Rules:** `data/config/Bank rules.csv`
-- 26 rules that auto-categorize bank transactions
+- 27 rules that auto-categorize bank transactions
 - First matching rule wins; CSV rule order is preserved
 - Loaded on app startup for expense classification
 - Applies to both bank transfers (ACH, billpay, Zelle) and credit card purchases
