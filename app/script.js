@@ -40,6 +40,7 @@ const state = {
   budgetConfigStatus: "unloaded",
   budgetConfigError: "",
   budgetConfigRequestId: 0,
+  budgetComparison: { status: "unloaded", model: null, error: "" },
   bankRulesRows: [], // Parsed rows from Bank rules.csv
   checkOverrides: {}, // Check Number -> {category, subcategory} from Check overrides.csv
   creditCardOverrides: [], // Ordered merchant-description override rules from Credit card overrides.csv
@@ -71,6 +72,7 @@ const money = new Intl.NumberFormat("en-US", {
 
 const MONTH_NAMES_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CONFIGURED_BUDGET_YEARS = ["2026", "2027"];
+const BUDGET_COMPARISON_YEARS = ["2026", "2027"];
 
 function parseCsv(csvText) {
   const lines = csvText.split(/\r?\n/).filter(Boolean);
@@ -856,6 +858,236 @@ async function loadBudgetConfig(year) {
     renderBudgetConfigStatus(selectedYear);
     return false;
   }
+}
+
+function buildBudgetComparisonYear(parsedRows, year) {
+  const categoriesByKey = new Map();
+  parsedRows.forEach((row) => {
+    const category = String(row.category || "").trim();
+    if (!category) return;
+
+    const monthlyBudget = Number(row.budget);
+    if (!Number.isFinite(monthlyBudget)) {
+      throw new Error(`Budget_${year}.csv contains a non-numeric budget for "${category}".`);
+    }
+
+    const key = category.toLowerCase();
+    const categoryBudget = categoriesByKey.get(key) || { key, category, monthlyBudget: 0 };
+    categoryBudget.monthlyBudget += monthlyBudget;
+    categoriesByKey.set(key, categoryBudget);
+  });
+
+  const categories = Array.from(categoriesByKey.values()).map((item) => {
+    const monthlyBudget = Number(item.monthlyBudget.toFixed(2));
+    return {
+      key: item.key,
+      category: item.category,
+      annualBudget: Number((monthlyBudget * 12).toFixed(2)),
+    };
+  }).sort((a, b) => a.category.localeCompare(b.category, undefined, { sensitivity: "base" }));
+
+  return {
+    year,
+    categories,
+    annualTotal: Number(categories.reduce((sum, item) => sum + item.annualBudget, 0).toFixed(2)),
+  };
+}
+
+function buildBudgetComparisonModel(budgetsByYear) {
+  const categoriesByKey = new Map();
+  BUDGET_COMPARISON_YEARS.forEach((year) => {
+    budgetsByYear[year].categories.forEach((item) => {
+      const category = categoriesByKey.get(item.key) || {
+        key: item.key,
+        category: item.category,
+        annual2026: 0,
+        annual2027: 0,
+      };
+      category[`annual${year}`] = item.annualBudget;
+      categoriesByKey.set(item.key, category);
+    });
+  });
+
+  const categories = Array.from(categoriesByKey.values()).map((item) => {
+    const dollarChange = Number((item.annual2027 - item.annual2026).toFixed(2));
+    return {
+      ...item,
+      dollarChange,
+      percentageChange: item.annual2026 === 0
+        ? null
+        : Number(((dollarChange / item.annual2026) * 100).toFixed(2)),
+    };
+  }).sort((a, b) => a.category.localeCompare(b.category, undefined, { sensitivity: "base" }));
+
+  const totalChange = Number((budgetsByYear["2027"].annualTotal - budgetsByYear["2026"].annualTotal).toFixed(2));
+  const total2026 = budgetsByYear["2026"].annualTotal;
+
+  return {
+    budgetsByYear,
+    categories,
+    totalChange,
+    totalPercentageChange: total2026 === 0
+      ? null
+      : Number(((totalChange / total2026) * 100).toFixed(2)),
+    maxCategoryBudget: Math.max(0, ...categories.flatMap((item) => [item.annual2026, item.annual2027])),
+  };
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function formatSignedCurrency(value) {
+  if (value > 0) return `+${money.format(value)}`;
+  if (value < 0) return `-${money.format(Math.abs(value))}`;
+  return money.format(0);
+}
+
+function formatSignedPercent(value) {
+  if (value === null || value === undefined) return "N/A";
+  if (value > 0) return `+${value.toFixed(1)}%`;
+  if (value < 0) return `-${Math.abs(value).toFixed(1)}%`;
+  return "0.0%";
+}
+
+function budgetComparisonPercentLabel(currentBudget, percentageChange) {
+  if (percentageChange !== null) return formatSignedPercent(percentageChange);
+  return currentBudget > 0 ? "New" : "N/A";
+}
+
+function renderBudgetComparison() {
+  const summaryIds = [
+    "budget-comparison-total-2026",
+    "budget-comparison-total-2027",
+    "budget-comparison-total-change",
+    "budget-comparison-total-percent",
+  ];
+  const chart = document.getElementById("budget-comparison-chart");
+  const tableBody = document.getElementById("budget-comparison-tbody");
+  const status = document.getElementById("budget-comparison-status");
+  const legend = document.getElementById("budget-comparison-legend");
+  if (!chart || !tableBody) return;
+
+  const comparison = state.budgetComparison;
+  if (comparison.status !== "loaded" || !comparison.model) {
+    const loading = comparison.status === "loading";
+    summaryIds.forEach((id) => {
+      const element = document.getElementById(id);
+      if (element) element.textContent = loading ? "Loading..." : "Unavailable";
+    });
+    if (legend) legend.hidden = true;
+    if (status) {
+      status.textContent = loading
+        ? "Loading yearly budget files..."
+        : `Budget comparison unavailable: ${comparison.error || "yearly budget data could not be loaded."}`;
+    }
+    chart.innerHTML = `<div class="comparison-empty">${loading ? "Loading comparison..." : "Budget comparison unavailable."}</div>`;
+    tableBody.innerHTML = `<tr><td colspan="5" class="comparison-empty">${loading ? "Loading comparison..." : "Budget comparison unavailable."}</td></tr>`;
+    return;
+  }
+
+  const model = comparison.model;
+  const budget2026 = model.budgetsByYear["2026"].annualTotal;
+  const budget2027 = model.budgetsByYear["2027"].annualTotal;
+  const totalPercentLabel = budgetComparisonPercentLabel(
+    budget2027,
+    model.totalPercentageChange
+  );
+  document.getElementById("budget-comparison-total-2026").textContent = money.format(budget2026);
+  document.getElementById("budget-comparison-total-2027").textContent = money.format(budget2027);
+  document.getElementById("budget-comparison-total-change").textContent = formatSignedCurrency(model.totalChange);
+  document.getElementById("budget-comparison-total-percent").textContent = totalPercentLabel;
+  if (legend) legend.hidden = false;
+  if (status) status.textContent = "";
+
+  const maxBudget = model.maxCategoryBudget || 1;
+  const seriesMarkup = (year, annualBudget, yearClass) => {
+    const width = maxBudget > 0 ? (annualBudget / maxBudget) * 100 : 0;
+    return `
+      <div class="budget-comparison-series">
+        <span class="budget-comparison-series-year">${year}</span>
+        <div class="budget-comparison-track" aria-hidden="true">
+          <div class="budget-comparison-bar ${yearClass}" style="width:${width.toFixed(2)}%"></div>
+        </div>
+        <span class="budget-comparison-value">${money.format(annualBudget)}</span>
+      </div>
+    `;
+  };
+
+  chart.innerHTML = model.categories.map((category) => `
+    <div class="budget-comparison-row">
+      <div class="budget-comparison-category">${escapeHtml(category.category)}</div>
+      <div class="budget-comparison-series-list">
+        ${seriesMarkup("2026", category.annual2026, "budget-comparison-bar-2026")}
+        ${seriesMarkup("2027", category.annual2027, "budget-comparison-bar-2027")}
+      </div>
+    </div>
+  `).join("");
+
+  tableBody.innerHTML = model.categories.map((category) => `
+    <tr>
+      <th scope="row">${escapeHtml(category.category)}</th>
+      <td class="numeric">${money.format(category.annual2026)}</td>
+      <td class="numeric">${money.format(category.annual2027)}</td>
+      <td class="numeric">${formatSignedCurrency(category.dollarChange)}</td>
+      <td class="numeric">${budgetComparisonPercentLabel(
+        category.annual2027,
+        category.percentageChange
+      )}</td>
+    </tr>
+  `).join("");
+}
+
+async function loadBudgetComparison() {
+  state.budgetComparison = { status: "loading", model: null, error: "" };
+  renderBudgetComparison();
+
+  try {
+    const yearBudgets = await Promise.all(BUDGET_COMPARISON_YEARS.map(async (year) => {
+      const fileName = `Budget_${year}.csv`;
+      let text;
+      try {
+        text = await readTextFromUrl(`../data/config/${fileName}`);
+      } catch (error) {
+        throw new Error(`Could not load ${fileName}: ${error.message}`);
+      }
+
+      const { parsed, validation } = parseBudgetConfigCsv(text);
+      const valid = parsed.length > 0
+        && validation.errors.length === 0
+        && Number.isFinite(validation.sumAllBudgets);
+      if (!valid) {
+        const details = validation.errors.length
+          ? validation.errors.slice(0, 3).join("; ")
+          : "no valid budget rows were found";
+        throw new Error(`${fileName} is invalid: ${details}`);
+      }
+
+      return [year, buildBudgetComparisonYear(parsed, year)];
+    }));
+
+    const budgetsByYear = Object.fromEntries(yearBudgets);
+    state.budgetComparison = {
+      status: "loaded",
+      model: buildBudgetComparisonModel(budgetsByYear),
+      error: "",
+    };
+  } catch (error) {
+    state.budgetComparison = {
+      status: "unavailable",
+      model: null,
+      error: String(error && error.message ? error.message : error),
+    };
+    console.warn("[BUDGET COMPARISON]", state.budgetComparison.error);
+  }
+
+  renderBudgetComparison();
 }
 
 async function loadBankRules() {
@@ -2544,6 +2776,8 @@ function bindUi() {
   // Load vendor mapping and budget categories, then attempt to restore from localStorage
   (async () => {
     try {
+      const budgetComparisonLoad = loadBudgetComparison();
+
       // Load vendor mapping first (needed by restoration logic)
       if (Object.keys(state.vendorMapping).length === 0) {
         console.log("[INIT] Loading vendor mapping...");
@@ -2561,6 +2795,8 @@ function bindUi() {
         console.log("[INIT] Loading Bank rules...");
         await loadBankRules();
       }
+
+      await budgetComparisonLoad;
 
       // Apply initial route AFTER all configs are loaded
       applyRoute(routeFromHash());

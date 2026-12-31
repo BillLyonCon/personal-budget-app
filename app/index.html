@@ -152,6 +152,54 @@
       </table>
     </section>
 
+    <section class="panel" id="budget-comparison" data-route="dashboard">
+      <div class="panel-header">
+        <h2>2026 vs 2027 Annual Budget Comparison</h2>
+        <p>Planned annual budgets by category; transaction actuals are not included.</p>
+      </div>
+      <div class="budget-comparison-summary">
+        <article class="budget-comparison-card">
+          <div class="annual-label">2026 Annual Budget</div>
+          <div class="annual-value" id="budget-comparison-total-2026">Loading...</div>
+        </article>
+        <article class="budget-comparison-card">
+          <div class="annual-label">2027 Annual Budget</div>
+          <div class="annual-value" id="budget-comparison-total-2027">Loading...</div>
+        </article>
+        <article class="budget-comparison-card">
+          <div class="annual-label">Dollar Change</div>
+          <div class="annual-value" id="budget-comparison-total-change">Loading...</div>
+        </article>
+        <article class="budget-comparison-card">
+          <div class="annual-label">Percentage Change</div>
+          <div class="annual-value" id="budget-comparison-total-percent">Loading...</div>
+        </article>
+      </div>
+      <div class="budget-comparison-legend" id="budget-comparison-legend" aria-label="Chart legend" hidden>
+        <span class="legend-item"><span class="budget-comparison-swatch budget-comparison-swatch-2026" aria-hidden="true"></span>2026 Annual Budget</span>
+        <span class="legend-item"><span class="budget-comparison-swatch budget-comparison-swatch-2027" aria-hidden="true"></span>2027 Annual Budget</span>
+      </div>
+      <div class="budget-comparison-status" id="budget-comparison-status" role="status" aria-live="polite">Loading yearly budget files...</div>
+      <div class="budget-comparison-chart" id="budget-comparison-chart" role="group" aria-label="Grouped annual budget comparison by category"></div>
+      <div class="table-wrap">
+        <table class="budget-comparison-table">
+          <caption>Annual planned budgets and changes by category</caption>
+          <thead>
+            <tr>
+              <th scope="col">Category</th>
+              <th scope="col" class="numeric">2026 Annual Budget</th>
+              <th scope="col" class="numeric">2027 Annual Budget</th>
+              <th scope="col" class="numeric">Dollar Change</th>
+              <th scope="col" class="numeric">Percentage Change</th>
+            </tr>
+          </thead>
+          <tbody id="budget-comparison-tbody">
+            <tr><td colspan="5">Loading comparison...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="panel" id="months" data-route="months">
       <div class="panel-header">
         <h2>Monthly Net Trend</h2>

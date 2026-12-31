@@ -171,6 +171,7 @@ Do not assume this step has already been performed.
 - A missing or invalid yearly file is reported as unavailable; the legacy `Budget.csv` is not used as a fallback.
 - `data/config/Budget.csv` remains in the repository as a legacy configuration file.
 - Monthly Budget x 12 = Annual Budget
+- The Dashboard compares the 2026 and 2027 annual category budgets independently of the selected tracking year and imported transactions.
 
 **Bank Categorization Rules:** `data/config/Bank rules.csv`
 - 26 rules that auto-categorize bank transactions
