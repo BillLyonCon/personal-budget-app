@@ -218,15 +218,15 @@
       </p>
       <div class="import-grid">
         <div class="import-field file-field">
-          <label for="bank-csv-input">1. Bank statement CSV (income + expenses)</label>
+          <label for="bank-csv-input">1. Bank statement (7442)</label>
           <input id="bank-csv-input" type="file" accept=".csv,text/csv">
         </div>
         <div class="import-field file-field">
-          <label for="card1-csv-input">2. Credit card CSV (Amazon card)</label>
+          <label for="card1-csv-input">2. Amazon credit card (6305)</label>
           <input id="card1-csv-input" type="file" accept=".csv,text/csv">
         </div>
         <div class="import-field file-field">
-          <label for="card2-csv-input">3. Credit card CSV (day-to-day card)</label>
+          <label for="card2-csv-input">3. Everyday credit card (2674)</label>
           <input id="card2-csv-input" type="file" accept=".csv,text/csv">
         </div>
         <div class="import-field calc-mode-field">
@@ -265,15 +265,17 @@
         <h2>How This Budget App Works</h2>
       </div>
       <ul class="notes-list">
-        <li><strong>Import Pipeline:</strong> Upload Chase bank CSV + 2 credit card CSVs to generate monthly spending and reconciliation data.</li>
+        <li><strong>Import Pipeline:</strong> Upload the Chase bank statement (7442), Amazon card statement (6305), and Everyday card statement (2674).</li>
         <li><strong>Persistence:</strong> Last successful import is automatically saved and restored when you reload the app.</li>
-        <li><strong>Results View:</strong> Bank View shows bank debits excluding card-payment transfers, for reconciling to bank activity. Budget View combines bank expenses + credit-card purchases. The Results View affects only the import results (Known Expenses and Net), the Monthly Net Trend and Card Spend (Info). Monthly Actual, Net Result, Actual YTD Spend, Budget Remaining, Annual Tracking and Annual Guidance always use the Budget basis.</li>
-        <li><strong>Budget Source:</strong> Monthly budget comes from <code>data/config/Budget_&lt;year&gt;.csv</code> for the selected tracking year, maintained via external Excel workbook. Missing or invalid yearly budgets are shown as unavailable; the legacy <code>Budget.csv</code> is not used as a fallback.</li>
-        <li><strong>Bank Categorization:</strong> Expense categories use <code>data/config/Bank rules.csv</code> rules applied in order (first match wins).</li>
-        <li><strong>Credit Card Categories:</strong> Chase-provided category field used directly; uncategorized transactions tracked as blank.</li>
+        <li><strong>Results View:</strong> Bank View shows bank activity excluding card-payment transfers; Budget View adds eligible card purchases. Results View affects Import Pipeline results, Monthly Net Trend, and Card Activity. Monthly Actual and annual tracking always use the Budget basis.</li>
+        <li><strong>Year-Specific Budgets:</strong> Tracking year selects <code>Budget_2026.csv</code> or <code>Budget_2027.csv</code>. A missing or invalid selected-year file is unavailable; <code>Budget.csv</code> is not a fallback.</li>
+        <li><strong>Budget Comparison:</strong> Compares planned 2026 and 2027 annual budgets by category, independently of imported transactions, tracking year, and Results View.</li>
+        <li><strong>Bank Categorization:</strong> Bank transactions use <code>data/config/Bank rules.csv</code> in file order; the first matching rule wins.</li>
+        <li><strong>Credit Card Overrides:</strong> Eligible Budget-mode card purchases with a Chase category can be reclassified by the first case-insensitive description match in <code>Credit card overrides.csv</code>. Unmatched purchases keep the Chase category; blank Chase categories remain Uncategorized.</li>
+        <li><strong>Uncategorized Reporting:</strong> Eligible unmatched bank expenses and eligible card purchases without a category appear under Uncategorized in YTD category reporting.</li>
         <li><strong>Outlier Handling:</strong> Transactions ≥ $10,000 are flagged as outliers and excluded from monthly, annual and category totals.</li>
         <li><strong>Category Variance:</strong> Monthly category comparisons have timing limitations for irregular expenses (e.g., Taxes). See annual tracking for multi-month patterns.</li>
-        <li><strong>YTD Analysis:</strong> Annual tracking and guidance use the Budget basis (bank expenses + credit-card purchases, excluding card-payment transfers). The YTD Category Budget vs Actual table totals categorized transactions only, so it can be lower than Actual YTD Spend when transactions are uncategorized or unmatched.</li>
+        <li><strong>YTD Analysis:</strong> Annual Tracking and Guidance use bank expenses plus eligible card purchases, excluding card-payment transfers. The YTD category table reports Uncategorized separately when a category is missing.</li>
       </ul>
     </section>
 

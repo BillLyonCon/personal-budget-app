@@ -781,7 +781,11 @@ function budgetConfigMessage(year) {
 
 function renderBudgetConfigStatus(year = state.selectedYear) {
   const status = document.getElementById("budget-source-status");
-  if (status) status.textContent = budgetConfigMessage(year);
+  if (!status) return;
+  const selectedYear = String(year || "");
+  const fileName = `Budget_${selectedYear}.csv`;
+  status.textContent = budgetConfigMessage(year).replace(`data/config/${fileName}`, fileName);
+  status.title = /^\d{4}$/.test(selectedYear) ? `Source path: data/config/${fileName}` : "";
 }
 
 async function loadBudgetConfig(year) {

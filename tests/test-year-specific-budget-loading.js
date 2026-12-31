@@ -80,7 +80,8 @@ async function testYearFilesAndHistoricalIsolation() {
   setTwoYearActuals(context);
 
   assert.strictEqual(await context.loadBudgetConfig("2026"), true);
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2026.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2026.csv");
+  assert.strictEqual(elements.get("budget-source-status").title, "Source path: data/config/Budget_2026.csv");
   assert.strictEqual(requested.at(-1), "../data/config/Budget_2026.csv");
   const budget2026 = vm.runInContext("state.budgetConfigValidation.sumAllBudgets", context);
   const groceryBudget2026 = vm.runInContext("state.budgetByCategory.Groceries", context);
@@ -89,7 +90,7 @@ async function testYearFilesAndHistoricalIsolation() {
   closeTo(annual2026.actualYtd, 150, "2026 actual spending");
 
   assert.strictEqual(await context.loadBudgetConfig("2027"), true);
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2027.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2027.csv");
   assert.strictEqual(requested.at(-1), "../data/config/Budget_2027.csv");
   const budget2027 = vm.runInContext("state.budgetConfigValidation.sumAllBudgets", context);
   const groceryBudget2027 = vm.runInContext("state.budgetByCategory.Groceries", context);
@@ -107,7 +108,7 @@ async function testYearFilesAndHistoricalIsolation() {
     "a 2027 configuration must not be used for 2026");
 
   assert.strictEqual(await context.loadBudgetConfig("2026"), true);
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2026.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2026.csv");
   closeTo(vm.runInContext("state.budgetConfigValidation.sumAllBudgets", context), budget2026,
     "switching back restores the 2026 budget");
   closeTo(vm.runInContext("state.budgetByCategory.Groceries", context), groceryBudget2026,
@@ -128,7 +129,7 @@ async function testYearAndMonthSelectionLoadsBeforeBudgetRendering() {
   await yearSelect.onchange();
   assert.strictEqual(vm.runInContext("state.selectedYear", context), "2027");
   assert.strictEqual(vm.runInContext("state.budgetConfigYear", context), "2027");
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2027.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2027.csv");
   assert.strictEqual(elements.get("kpi-base").textContent,
     new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 })
       .format(vm.runInContext("state.budgetConfigValidation.sumAllBudgets", context)));
@@ -142,7 +143,7 @@ async function testYearAndMonthSelectionLoadsBeforeBudgetRendering() {
   await monthSelect.onchange();
   assert.strictEqual(vm.runInContext("state.selectedYear", context), "2026");
   assert.strictEqual(vm.runInContext("state.budgetConfigYear", context), "2026");
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2026.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2026.csv");
   closeTo(vm.runInContext("computeAnnualTracking('2026').actualYtd", context), 150,
     "month/year switching preserves Option B actuals");
 }
@@ -174,7 +175,7 @@ async function testConfiguredYearWithoutTransactionsShowsBudgetOnly() {
   assert.strictEqual(vm.runInContext("state.selectedMonth", context), "");
   assert.strictEqual(elements.get("month-select").value, "");
   assert.strictEqual(vm.runInContext("state.budgetConfigYear", context), "2027");
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2027.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2027.csv");
   const monthlyBudget2027 = vm.runInContext("state.budgetConfigValidation.sumAllBudgets", context);
   assert.strictEqual(elements.get("kpi-base").textContent,
     new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 })
@@ -214,7 +215,7 @@ async function testConfiguredYearWithoutTransactionsShowsBudgetOnly() {
   await yearSelect.onchange();
   assert.strictEqual(vm.runInContext("state.selectedYear", context), "2026");
   assert.strictEqual(vm.runInContext("state.selectedMonth", context), "2026-01");
-  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: data/config/Budget_2026.csv");
+  assert.strictEqual(elements.get("budget-source-status").textContent, "Source: Budget_2026.csv");
   assert.strictEqual(elements.get("ytd-category-budget-heading").textContent, "YTD Budget");
   assert.strictEqual(elements.get("actual-legend-item").hidden, false);
   assert.ok(!elements.get("ytd-category-tbody").innerHTML.includes("Unavailable"),
