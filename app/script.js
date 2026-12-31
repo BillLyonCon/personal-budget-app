@@ -42,6 +42,7 @@ const state = {
   budgetConfigRequestId: 0,
   bankRulesRows: [], // Parsed rows from Bank rules.csv
   checkOverrides: {}, // Check Number -> {category, subcategory} from Check overrides.csv
+  creditCardOverrides: [], // Ordered merchant-description override rules from Credit card overrides.csv
   budgetConfigValidation: {}, // Validation results from the selected year's budget CSV
   bankRulesValidation: {}, // Validation results from Bank rules.csv parsing
   // Phase 3: Categorization statistics
@@ -907,6 +908,48 @@ async function loadCheckOverrides() {
   state.checkOverrides = overrides;
 }
 
+async function loadCreditCardOverrides() {
+  const overridesPath = "../data/config/Credit card overrides.csv";
+  const overrides = [];
+  try {
+    const text = await readTextFromUrl(overridesPath);
+    parseCsv(text).forEach((row, idx) => {
+      const matchText = String(row["Match Text"] || "").trim();
+      const category = String(row.Category || "").trim();
+      if (!matchText || !category) {
+        console.warn(`[CREDIT CARD OVERRIDES] Row ${idx + 2}: missing Match Text or Category, skipped`);
+        return;
+      }
+      overrides.push({
+        matchText,
+        category,
+        subcategory: String(row.Subcategory || "").trim(),
+        notes: String(row.Notes || "").trim(),
+      });
+    });
+    console.log("[CREDIT CARD OVERRIDES] Loaded", overrides.length, "overrides");
+  } catch (e) {
+    console.warn("[CREDIT CARD OVERRIDES] Could not load:", e.message);
+  }
+  state.creditCardOverrides = overrides;
+}
+
+function warnForCreditCardOverrideCategories() {
+  if (!hasBudgetConfig(state.selectedYear)) return;
+  const budgetCategories = new Set(
+    (state.budgetConfigRows || [])
+      .map((row) => String(row.category || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  state.creditCardOverrides.forEach((override) => {
+    if (!budgetCategories.has(override.category.toLowerCase())) {
+      console.warn(
+        `[CREDIT CARD OVERRIDES] Category "${override.category}" is not in Budget_${state.selectedYear}.csv; override remains active`
+      );
+    }
+  });
+}
+
 async function loadAndValidateConfiguration() {
   console.log("[CONFIG] Starting Phase 2: Configuration loading");
   const budgetResult = await loadBudgetConfig(state.selectedYear);
@@ -973,6 +1016,17 @@ function matchBankRuleByDescription(description) {
   return null;
 }
 // ===== End Phase 3 Bank Rules Matching =====
+
+function matchCreditCardOverrideByDescription(description) {
+  const desc = String(description || "").trim().toLowerCase();
+  if (!desc) return null;
+
+  for (const override of state.creditCardOverrides) {
+    const matchText = String(override.matchText || "").trim().toLowerCase();
+    if (matchText && desc.includes(matchText)) return override;
+  }
+  return null;
+}
 
 async function loadBankCardInfoByMonth() {
   try {
@@ -1170,8 +1224,8 @@ function buildSnapshotFromRawUploads(bankRows, cardRows1, cardRows2, calcMode) {
       
       if (chaseCategory) {
         state.phase3Stats.cardTransactionsWithCategory++;
-        // Use Chase Category directly, do NOT allow any overrides
-        addCategory(categoryByMonth, month, chaseCategory, Math.abs(amount));
+        const override = matchCreditCardOverrideByDescription(desc);
+        addCategory(categoryByMonth, month, override ? override.category : chaseCategory, Math.abs(amount));
       } else {
         // Chase Category is blank/missing - leave uncategorized (no fallback in Phase 3)
         state.phase3Stats.cardTransactionsBlankCategory.push({
@@ -2266,6 +2320,7 @@ async function runRawImports() {
     }
 
     await loadCheckOverrides();
+    await loadCreditCardOverrides();
     
     const required = ["bank-csv-input", "card1-csv-input", "card2-csv-input"];
     const missing = required.filter((id) => {
@@ -2316,6 +2371,7 @@ async function runRawImports() {
     state.budgetRows = builtBudget;
     state.selectedYear = yearForCurrentRows();
     if (state.selectedYear) await loadBudgetConfig(state.selectedYear);
+    warnForCreditCardOverrideCategories();
     // categoryActualByMonth is already set by buildSnapshotFromRawUploads - don't overwrite it
     persistModeRows(builtCashflow, builtBudget, importedAt);
     persistComputedState({ source: "pipeline-import", importedAt, calcMode });

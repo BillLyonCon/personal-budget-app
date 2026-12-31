@@ -178,6 +178,15 @@ Do not assume this step has already been performed.
 - Loaded on app startup for expense classification
 - Applies to both bank transfers (ACH, billpay, Zelle) and credit card purchases
 
+**Credit Card Overrides:** `data/config/Credit card overrides.csv`
+- Exception rules for eligible Budget-mode card sales with a nonblank Chase Category
+- Case-insensitive substring matching against Description; first matching row wins
+- An override replaces the Chase category; unmatched rows retain Chase's category
+- Blank Chase categories remain Uncategorized, even when a rule matches
+- Category mismatches against the selected year's budget are warnings only
+- Subcategory and Notes are retained as metadata; category totals alone are reported
+- Re-import source statements to apply overrides to previously imported transactions
+
 **Transaction Data:** Import via Import Pipeline tab
 - Bank statements: CSV files in `data/raw/`
 - Credit card statements: CSV files in `data/raw/` with CATEGORY column
